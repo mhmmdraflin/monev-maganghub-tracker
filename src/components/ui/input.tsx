@@ -8,7 +8,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      "flex min-h-[44px] w-full rounded-md border border-[var(--border-control)] bg-[var(--card)] px-3 py-2 text-base sm:text-sm text-[var(--ink)] placeholder:text-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-55",
+      "flex min-h-[44px] w-full rounded-xl border border-[var(--border-control)] bg-[var(--card)] px-3.5 py-2 text-base sm:text-sm text-[var(--ink)] placeholder:text-[var(--muted)] backdrop-blur-md disabled:cursor-not-allowed disabled:opacity-55",
       className
     )}
     {...props}
@@ -23,7 +23,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      "flex min-h-[44px] w-full rounded-md border border-[var(--border-control)] bg-[var(--card)] px-3 py-2 text-base sm:text-sm text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-55",
+      "flex min-h-[44px] w-full rounded-xl border border-[var(--border-control)] bg-[var(--card)] px-3.5 py-2 text-base sm:text-sm text-[var(--ink)] backdrop-blur-md disabled:cursor-not-allowed disabled:opacity-55",
       className
     )}
     {...props}

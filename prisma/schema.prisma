@@ -27,6 +27,9 @@ model AppSettings {
   whatsappWablasDomain    String    @default("")
   whatsappOpenwaUrl       String    @default("http://localhost:2785")
   whatsappOpenwaSessionId String    @default("")
+  salaryMode              String    @default("monthly")
+  salaryAmount            Int       @default(0)
+  salaryAllowance         Int       @default(0)
   lastSyncAt              DateTime?
   updatedAt            DateTime  @updatedAt
 }

@@ -1,77 +1,97 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f8f7f4;
-  --card: #ffffff;
-  --inset: #f1efea;
-  --border: #ddd8ce;
-  --border-control: #78736a;
-  --ink: #171614;
-  --muted: #57534e;
+  --bg: #eef2f7;
+  --bg-wash-a: rgba(147, 197, 253, 0.32);
+  --bg-wash-b: rgba(186, 230, 253, 0.28);
+  --bg-wash-c: rgba(254, 243, 199, 0.24);
+
+  --card: rgba(255, 255, 255, 0.72);
+  --card-nav: rgba(255, 255, 255, 0.8);
+  --inset: rgba(241, 245, 249, 0.72);
+  --border: rgba(15, 23, 42, 0.09);
+  --border-glass: rgba(255, 255, 255, 0.78);
+  --border-control: rgba(71, 85, 105, 0.45);
+  --shadow-glass: 0 10px 32px rgba(15, 23, 42, 0.06), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-nav: 0 12px 32px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+
+  --ink: #0f172a;
+  --muted: #475569;
   --accent: #1d4ed8;
   --accent-hover: #1e40af;
   --accent-ink: #ffffff;
   --accent-link: #1d4ed8;
   --accent-ring: #1d4ed8;
 
-  --status-green-bg: #ecfdf3;
+  --status-green-bg: rgba(230, 250, 238, 0.86);
   --status-green-border: #15803d;
   --status-green-text: #14532d;
   --status-green-solid: #15803d;
 
-  --status-amber-bg: #fffbeb;
+  --status-amber-bg: rgba(254, 246, 220, 0.88);
   --status-amber-border: #b45309;
   --status-amber-text: #78350f;
   --status-amber-solid: #b45309;
 
-  --status-red-bg: #fef2f2;
+  --status-red-bg: rgba(253, 234, 234, 0.88);
   --status-red-border: #b91c1c;
   --status-red-text: #7f1d1d;
   --status-red-solid: #b91c1c;
 
-  --status-holiday-bg: #f1efea;
-  --status-holiday-border: #c5bfb4;
-  --status-holiday-text: #44403c;
+  --status-holiday-bg: rgba(232, 238, 245, 0.82);
+  --status-holiday-border: rgba(100, 116, 139, 0.45);
+  --status-holiday-text: #334155;
 
-  --wfh-bg: #eff6ff;
+  --wfh-bg: rgba(230, 240, 255, 0.9);
   --wfh-border: #1d4ed8;
   --wfh-text: #1e3a8a;
 }
 
 .dark {
-  --bg: #121110;
-  --card: #1c1b19;
-  --inset: #262421;
-  --border: #33302b;
-  --border-control: #8c877e;
-  --ink: #f5f4f0;
-  --muted: #b5b0a6;
+  --bg: #0b0f17;
+  --bg-wash-a: rgba(29, 78, 216, 0.19);
+  --bg-wash-b: rgba(14, 116, 144, 0.16);
+  --bg-wash-c: rgba(30, 41, 59, 0.28);
+
+  --card: rgba(22, 28, 40, 0.72);
+  --card-nav: rgba(17, 24, 39, 0.8);
+  --inset: rgba(30, 41, 59, 0.62);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-glass: rgba(255, 255, 255, 0.14);
+  --border-control: rgba(148, 163, 184, 0.45);
+  --shadow-glass: 0 12px 36px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --shadow-nav: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.08);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+
+  --ink: #f8fafc;
+  --muted: #cbd5e1;
   --accent: #1d4ed8;
   --accent-hover: #2563eb;
   --accent-ink: #ffffff;
   --accent-link: #60a5fa;
   --accent-ring: #60a5fa;
 
-  --status-green-bg: #0e2a1b;
+  --status-green-bg: rgba(14, 43, 32, 0.82);
   --status-green-border: #22c55e;
   --status-green-text: #86efac;
   --status-green-solid: #15803d;
 
-  --status-amber-bg: #2e2009;
+  --status-amber-bg: rgba(48, 35, 13, 0.84);
   --status-amber-border: #f59e0b;
   --status-amber-text: #fde68a;
   --status-amber-solid: #b45309;
 
-  --status-red-bg: #321214;
+  --status-red-bg: rgba(53, 22, 27, 0.84);
   --status-red-border: #f87171;
   --status-red-text: #fecaca;
   --status-red-solid: #b91c1c;
 
-  --status-holiday-bg: #262421;
-  --status-holiday-border: #4a453e;
-  --status-holiday-text: #d6d3cd;
+  --status-holiday-bg: rgba(31, 41, 59, 0.72);
+  --status-holiday-border: rgba(148, 163, 184, 0.35);
+  --status-holiday-text: #cbd5e1;
 
-  --wfh-bg: #172554;
+  --wfh-bg: rgba(22, 42, 82, 0.88);
   --wfh-border: #60a5fa;
   --wfh-text: #bfdbfe;
 }
@@ -79,9 +99,35 @@
 html,
 body {
   background-color: var(--bg);
+  background-image:
+    radial-gradient(62% 52% at 12% 8%, var(--bg-wash-a) 0%, transparent 65%),
+    radial-gradient(54% 46% at 88% 12%, var(--bg-wash-b) 0%, transparent 62%),
+    radial-gradient(60% 48% at 50% 96%, var(--bg-wash-c) 0%, transparent 68%);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
+}
+
+.liquid-glass {
+  background: var(--card);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-glass), var(--specular);
+}
+
+.liquid-glass-nav {
+  background: var(--card-nav);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-nav), var(--specular);
+}
+
+.liquid-glass-inset {
+  background: var(--inset);
+  border: 1px solid var(--border);
 }
 
 .font-mono-num {

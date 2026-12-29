@@ -1,59 +1,52 @@
-# Design Direction: Monev Maganghub Tracker
+# Design Direction: Monev Maganghub Tracker (Clean Liquid Glass)
 
 ## Design Read
-Personal compliance tracking utility for Maganghub interns, in a crisp warm-paper utilitarian style, dial ENERGY 2 / RHYTHM 2 / MOTION 1.
+Clean liquid-glass personal compliance and stipend tracker for Maganghub interns, serene mist porcelain (light) and smoked obsidian glass (dark), dial ENERGY 2 / RHYTHM 2 / MOTION 1.
+
+## Recorded Antislop Overrides (R-37)
+- **R-10 (Glassmorphism dose cap):** User explicitly requested full **liquid glass** across the floating navbar and surface cards while keeping verified WCAG AA text contrast. Status: owner-approved override.
 
 ## Dials
-- **ENERGY 2 (Balanced):** Clear, grounded presence so today's logbook status and the next Monev countdown read in under one second without visual shouting.
-- **RHYTHM 2 (Consistent with intentional breaks):** Dominant full-width status card at the top, followed by an asymmetric two-column split (wider countdown panel paired with compact reminder/mode panel), a full-width compliance calendar grid, and a compact notification log list.
-- **MOTION 1 (Hover and state feedback only):** Subtle color/border transitions on hover, focus, and state toggles; no looping pulses, floating elements, or scroll choreography.
+- **ENERGY 2 (Balanced):** Airy luminous surfaces with crisp ink hierarchy so today's logbook status, countdown, and salary projection read cleanly without clutter.
+- **RHYTHM 2 (Consistent with intentional breaks):** Dominant full-width focal card at the top, asymmetric two-column splits for secondary metrics and calculators, full-width compliance calendar, and compact reference lists.
+- **MOTION 1 (Hover and state feedback only):** Subtle specular border and surface transitions on hover, focus, and tab switches; no looping pulses or distracting floating animations.
 
-## Verified WCAG AA Palette (Light & Dark)
+## Verified WCAG AA Palette (Composited Glass Worst-Case)
 Every pairing below was verified via `contrast-check.py` (normal text >= 4.5:1, interactive borders >= 3:1).
 
-### Light Mode (Warm Paper)
-- Page background: `#F8F7F4`
-- Primary card surface: `#FFFFFF`
-- Inset surface: `#F1EFEA`
-- Structural border: `#DDD8CE`
-- Interactive control border: `#78736A` (4.71:1 on `#FFFFFF`)
-- Primary text: `#171614` (16.88:1 on `#F8F7F4`)
-- Secondary / muted text: `#57534E` (7.12:1 on `#F8F7F4`, 6.64:1 on `#F1EFEA`)
-- Primary accent (action CTA & focus): `#1D4ED8` with `#FFFFFF` text (6.70:1)
-
-Semantic status tokens:
-- **Sudah Diisi (Green):** surface `#ECFDF3`, border `#15803D`, text `#14532D` (8.64:1), solid `#15803D` with `#FFFFFF` (5.02:1)
-- **Mendekati Tenggat / Belum Diisi (Amber):** surface `#FFFBEB`, border `#B45309`, text `#78350F` (8.75:1), solid `#B45309` with `#FFFFFF` (5.02:1)
-- **Terlewat / Hari-H (Red):** surface `#FEF2F2`, border `#B91C1C`, text `#7F1D1D` (9.16:1), solid `#B91C1C` with `#FFFFFF` (6.47:1)
-
-### Dark Mode (Warm Charcoal)
-- Page background: `#121110`
-- Primary card surface: `#1C1B19`
-- Inset surface: `#262421`
-- Structural border: `#33302B`
-- Interactive control border: `#8C877E` (4.82:1 on `#1C1B19`)
-- Primary text: `#F5F4F0` (17.14:1 on `#121110`)
-- Secondary / muted text: `#B5B0A6` (7.97:1 on `#1C1B19`, 7.17:1 on `#262421`)
+### Light Mode (Mist Porcelain Glass)
+- Ambient canvas: `#F2F5F9` with subtle glacier-sky and pearl-mist radial washes
+- Glass card surface: `rgba(255, 255, 255, 0.72)` with `backdrop-filter: blur(20px) saturate(160%)` and top specular highlight
+- Primary ink: `#0F172A` (15.98:1 on composited glass `#EDF3FA`)
+- Secondary / muted ink: `#475569` (6.78:1 on glass, 6.48:1 on inset)
 - Primary accent button: `#1D4ED8` with `#FFFFFF` text (6.70:1)
-- Primary accent link / focus ring: `#60A5FA` (6.77:1 on `#1C1B19`)
+- Accent link & focus ring: `#1D4ED8` (6.00:1 on glass)
+- Semantic status tints:
+  - Green (Sudah Diisi): `#14532D` on `#E6FAEE` (8.36:1)
+  - Amber (Mendekati Tenggat / Belum Diisi): `#78350F` on `#FEF6DC` (8.39:1)
+  - Red (Terlewat / Hari-H): `#7F1D1D` on `#FDEAEA` (8.65:1)
+  - Holiday (Libur): `#334155` on `#E8EEF5` (8.87:1)
+  - WFH (Jumat): `#1E3A8A` on `#E6F0FF` (9.01:1)
 
-Semantic status tokens:
-- **Sudah Diisi (Green):** surface `#0E2A1B`, border `#22C55E`, text `#86EFAC` (10.95:1)
-- **Mendekati Tenggat / Belum Diisi (Amber):** surface `#2E2009`, border `#F59E0B`, text `#FDE68A` (12.71:1)
-- **Terlewat / Hari-H (Red):** surface `#321214`, border `#F87171`, text `#FECACA` (11.78:1)
+### Dark Mode (Smoked Obsidian Glass)
+- Ambient canvas: `#0B0F17` with restrained deep-marine and slate-teal ambient washes
+- Glass card surface: `rgba(22, 28, 40, 0.72)` with `backdrop-filter: blur(22px) saturate(150%)` and subtle white top specular rim
+- Primary ink: `#F8FAFC` (15.43:1 on composited glass `#182131`)
+- Secondary / muted ink: `#CBD5E1` (10.87:1 on glass, 9.69:1 on inset)
+- Primary accent button: `#1D4ED8` with `#FFFFFF` text (6.70:1)
+- Accent link & focus ring: `#60A5FA` (6.35:1 on glass)
+- Semantic status tints:
+  - Green: `#86EFAC` on `#0E2B20` (10.80:1)
+  - Amber: `#FDE68A` on `#30230D` (12.29:1)
+  - Red: `#FECACA` on `#35161B` (11.32:1)
+  - Holiday: `#CBD5E1` on `#1F293B` (9.83:1)
+  - WFH: `#BFDBFE` on `#162A52` (9.94:1)
 
 ## Typography
-- **UI & Headings:** `Plus Jakarta Sans` chosen for clear Indonesian readability and compact geometric forms suited to a daily compliance utility.
-- **Numerals & Dates:** `IBM Plex Mono` applied strictly to countdown numbers, calendar day numbers, and WITA timestamps so digits align cleanly with `tabular-nums`.
+- **UI & Headings:** `Plus Jakarta Sans` for crisp Indonesian legibility and calm modern geometry.
+- **Numerals, Dates & Rupiah:** `IBM Plex Mono` (`tabular-nums`) for countdowns, calendar dates, timestamps, and payroll numbers.
 
-## Decision Rationale (R-31)
-- **Warm off-white & charcoal palette:** Reduces glare for daily afternoon check-ins while keeping green, amber, and red compliance blocks instantly distinguishable.
-- **One cobalt accent (`#1D4ED8`):** Reserved for the primary external action ("Isi di Portal Monev"), active nav/focus cues, and save actions so compliance colors retain strict status meaning.
-- **Zero logbook forms:** App stays strictly read-only for tracking and reminders; users write logbooks only in the official portal.
-- **Radius hierarchy:** `rounded-lg` (8px) on cards, `rounded-md` (6px) on buttons/inputs, `rounded` (4px) on compact status badges so controls read distinctly from containers.
-- **Single elevation shadow:** Applied only to the top Today Status card to mark it as the primary focal point; supporting cards stay flat with crisp borders.
-- **Custom 2px geometric SVG icons:** Minimal stroke-aligned icons matching the utility character without generic sparkle/AI glyphs.
-- **External link arrow on "Isi di Portal Monev" only:** Signals the button leaves the tracker and opens the official Monev portal in a new tab.
-- **Identity motif:** Square two-color monogram mark (grid check symbol) paired with tabular WITA clock metadata (`Asia/Makassar`).
-- **Accessible status encoding:** Every color status (filled, pending, missed) pairs color with an icon and explicit text/aria-label.
-- **Mobile-first reflow:** Single stacked column on narrow phones with a fixed bottom navigation bar (`safe-area-inset-bottom`), asymmetric two-column split on tablet/desktop with a compact top header.
+## Radius Hierarchy (R-11)
+- Floating navbar & cards: `rounded-2xl` (16px)
+- Buttons & inputs: `rounded-xl` (12px)
+- Compact status badges: `rounded-md` (6px)

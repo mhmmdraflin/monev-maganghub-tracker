@@ -16,6 +16,10 @@ import {
 import { prisma } from "../src/lib/prisma";
 import { runReminderCheck } from "../src/lib/scheduler";
 import {
+  calculatePeriodSalary,
+  getPeriodByOffset,
+} from "../src/lib/salary";
+import {
   addDaysToDateKey,
   diffCalendarDays,
   getDateKeyInTz,
@@ -136,6 +140,54 @@ async function main() {
     dailyReminderTime: "16:00",
   });
   assert.ok(testCopy.message.includes("16:00 WITA"));
+
+  // 1f. Period offset & salary calculator logic
+  const p1 = getPeriodByOffset("2026-12-14", 0);
+  assert.equal(p1.periodNumber, 1);
+  assert.equal(p1.startDate, "2026-12-14");
+  assert.equal(p1.endDate, "2027-01-13");
+
+  const p2 = getPeriodByOffset("2026-12-14", 1);
+  assert.equal(p2.periodNumber, 2);
+  assert.equal(p2.startDate, "2027-01-14");
+  assert.equal(p2.endDate, "2027-02-13");
+
+  const monthlyCalc = calculatePeriodSalary({
+    mode: "monthly",
+    baseAmount: 3_000_000,
+    allowance: 250_000,
+    totalWorkdays: 20,
+    filledWorkdays: 10,
+    missedWorkdays: 2,
+    remainingWorkdays: 8,
+  });
+  assert.equal(monthlyCalc.dailyRate, 150_000);
+  assert.equal(monthlyCalc.earnedSoFar, 1_500_000);
+  assert.equal(monthlyCalc.deductionMissed, 300_000);
+  assert.equal(monthlyCalc.projectedTotal, 2_950_000);
+
+  const dailyCalc = calculatePeriodSalary({
+    mode: "daily",
+    baseAmount: 100_000,
+    allowance: 0,
+    totalWorkdays: 20,
+    filledWorkdays: 9,
+    missedWorkdays: 1,
+    remainingWorkdays: 10,
+  });
+  assert.equal(dailyCalc.earnedSoFar, 900_000);
+  assert.equal(dailyCalc.projectedTotal, 1_900_000);
+
+  const zeroCalc = calculatePeriodSalary({
+    mode: "monthly",
+    baseAmount: 3_000_000,
+    allowance: 0,
+    totalWorkdays: 0,
+    filledWorkdays: 0,
+    missedWorkdays: 0,
+    remainingWorkdays: 0,
+  });
+  assert.equal(zeroCalc.dailyRate, 0);
 
   // 1d. OpenWA URL & chatId helpers + config resolution
   assert.equal(normalizeOpenwaApiBase("http://localhost:2785/"), "http://localhost:2785");
