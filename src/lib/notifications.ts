@@ -3,11 +3,22 @@ import webPush from "web-push";
 import { prisma } from "@/lib/prisma";
 
 export type NotificationType = "daily_reminder" | "monev_h3" | "monev_h1" | "monev_h0" | "test";
+export type WhatsappProvider = "fonnte" | "wablas" | "callmebot";
+
+export interface ResolvedWhatsappConfig {
+  provider: WhatsappProvider | null;
+  target: string;
+  apiKey: string;
+  wablasDomain: string;
+  configured: boolean;
+  source: "database" | "env" | "none";
+}
 
 export interface WebhookConfigStatus {
   telegramConfigured: boolean;
-  whatsappProvider: "fonnte" | "wablas" | null;
+  whatsappProvider: WhatsappProvider | null;
   whatsappConfigured: boolean;
+  whatsappSource: "database" | "env" | "none";
   vapidConfigured: boolean;
 }
 
@@ -17,35 +28,110 @@ export interface ChannelDispatchResult {
   detail: string;
 }
 
-export function getWebhookConfigStatus(): WebhookConfigStatus {
+const VALID_WA_PROVIDERS = new Set<WhatsappProvider>(["fonnte", "wablas", "callmebot"]);
+
+export function normalizeWhatsappPhone(raw: string): string {
+  const digits = raw.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  const normalized = digits.startsWith("0") ? `62${digits.slice(1)}` : digits;
+  if (normalized.length < 9 || normalized.length > 15) return "";
+  return normalized;
+}
+
+export function maskSecret(secret: string): string | null {
+  const trimmed = secret.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 4) return "****";
+  return `****${trimmed.slice(-4)}`;
+}
+
+export function resolveEffectiveWhatsappConfig(
+  settings?: Partial<
+    Pick<
+      AppSettings,
+      "whatsappProvider" | "whatsappTarget" | "whatsappApiKey" | "whatsappWablasDomain"
+    >
+  >
+): ResolvedWhatsappConfig {
+  const dbProviderRaw = settings?.whatsappProvider?.trim().toLowerCase() ?? "";
+  if (VALID_WA_PROVIDERS.has(dbProviderRaw as WhatsappProvider)) {
+    const provider = dbProviderRaw as WhatsappProvider;
+    const target = normalizeWhatsappPhone(settings?.whatsappTarget ?? "");
+    const apiKey = settings?.whatsappApiKey?.trim() ?? "";
+    const wablasDomain = settings?.whatsappWablasDomain?.trim().replace(/\/+$/, "") ?? "";
+    const configured =
+      provider === "wablas"
+        ? Boolean(target && apiKey && wablasDomain)
+        : Boolean(target && apiKey);
+
+    return {
+      provider,
+      target,
+      apiKey,
+      wablasDomain,
+      configured,
+      source: "database",
+    };
+  }
+
+  const envProviderRaw = process.env.WHATSAPP_PROVIDER?.trim().toLowerCase() ?? "";
+  if (VALID_WA_PROVIDERS.has(envProviderRaw as WhatsappProvider)) {
+    const provider = envProviderRaw as WhatsappProvider;
+    const target = normalizeWhatsappPhone(process.env.WHATSAPP_TARGET ?? "");
+    const wablasDomain = process.env.WABLAS_DOMAIN?.trim().replace(/\/+$/, "") ?? "";
+    const apiKey =
+      provider === "fonnte"
+        ? process.env.FONNTE_TOKEN?.trim() ?? ""
+        : provider === "wablas"
+        ? process.env.WABLAS_TOKEN?.trim() ?? ""
+        : process.env.CALLMEBOT_API_KEY?.trim() ?? "";
+    const configured =
+      provider === "wablas"
+        ? Boolean(target && apiKey && wablasDomain)
+        : Boolean(target && apiKey);
+
+    return {
+      provider,
+      target,
+      apiKey,
+      wablasDomain,
+      configured,
+      source: "env",
+    };
+  }
+
+  return {
+    provider: null,
+    target: "",
+    apiKey: "",
+    wablasDomain: "",
+    configured: false,
+    source: "none",
+  };
+}
+
+export function getWebhookConfigStatus(
+  settings?: Partial<
+    Pick<
+      AppSettings,
+      "whatsappProvider" | "whatsappTarget" | "whatsappApiKey" | "whatsappWablasDomain"
+    >
+  >
+): WebhookConfigStatus {
   const telegramConfigured = Boolean(
     process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim()
   );
 
-  const rawProvider = process.env.WHATSAPP_PROVIDER?.trim().toLowerCase();
-  const whatsappTarget = process.env.WHATSAPP_TARGET?.trim();
-
-  let whatsappProvider: "fonnte" | "wablas" | null = null;
-  let whatsappConfigured = false;
-
-  if (rawProvider === "fonnte") {
-    whatsappProvider = "fonnte";
-    whatsappConfigured = Boolean(process.env.FONNTE_TOKEN?.trim() && whatsappTarget);
-  } else if (rawProvider === "wablas") {
-    whatsappProvider = "wablas";
-    whatsappConfigured = Boolean(
-      process.env.WABLAS_DOMAIN?.trim() && process.env.WABLAS_TOKEN?.trim() && whatsappTarget
-    );
-  }
-
+  const wa = resolveEffectiveWhatsappConfig(settings);
   const vapidConfigured = Boolean(
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim()
   );
 
   return {
     telegramConfigured,
-    whatsappProvider,
-    whatsappConfigured,
+    whatsappProvider: wa.provider,
+    whatsappConfigured: wa.configured,
+    whatsappSource: wa.source,
     vapidConfigured,
   };
 }
@@ -90,6 +176,126 @@ async function logNotification(params: {
   }
 }
 
+async function dispatchWhatsapp(params: {
+  wa: ResolvedWhatsappConfig;
+  title: string;
+  message: string;
+  portalUrl: string;
+}): Promise<{ status: "sent" | "failed"; detail: string }> {
+  const { wa, title, message, portalUrl } = params;
+  const fullText = `*${title}*\n\n${message}\n\nBuka Portal Monev:\n${portalUrl}`;
+
+  if (!wa.provider || !wa.configured) {
+    return {
+      status: "failed",
+      detail:
+        "Konfigurasi WhatsApp belum lengkap. Pilih layanan, nomor tujuan, dan token/API key di Pengaturan.",
+    };
+  }
+
+  try {
+    if (wa.provider === "fonnte") {
+      const form = new URLSearchParams({
+        target: wa.target,
+        message: fullText,
+        countryCode: "62",
+      });
+      const response = await fetch("https://api.fonnte.com/send", {
+        method: "POST",
+        headers: {
+          Authorization: wa.apiKey,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: form.toString(),
+      });
+      const rawText = await response.text();
+      let parsed: { status?: boolean; reason?: string; detail?: string } | null = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok || parsed?.status === false) {
+        const reason = parsed?.reason || parsed?.detail || rawText.slice(0, 140);
+        return {
+          status: "failed",
+          detail: `Fonnte gagal (${response.status}): ${reason}`,
+        };
+      }
+      return {
+        status: "sent",
+        detail: `Pesan WhatsApp terkirim via Fonnte ke ${wa.target}.`,
+      };
+    }
+
+    if (wa.provider === "wablas") {
+      const response = await fetch(`${wa.wablasDomain}/api/send-message`, {
+        method: "POST",
+        headers: {
+          Authorization: wa.apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          phone: wa.target,
+          message: fullText,
+        }),
+      });
+      const rawText = await response.text();
+      let parsed: { status?: boolean; message?: string } | null = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok || parsed?.status === false) {
+        const reason = parsed?.message || rawText.slice(0, 140);
+        return {
+          status: "failed",
+          detail: `Wablas gagal (${response.status}): ${reason}`,
+        };
+      }
+      return {
+        status: "sent",
+        detail: `Pesan WhatsApp terkirim via Wablas ke ${wa.target}.`,
+      };
+    }
+
+    // CallMeBot (free personal WhatsApp API via HTTP GET)
+    const url = new URL("https://api.callmebot.com/whatsapp.php");
+    url.searchParams.set("phone", wa.target);
+    url.searchParams.set("text", fullText);
+    url.searchParams.set("apikey", wa.apiKey);
+
+    const response = await fetch(url.toString(), { method: "GET" });
+    const rawText = await response.text();
+    const lowered = rawText.toLowerCase();
+    if (
+      !response.ok ||
+      lowered.includes("error") ||
+      lowered.includes("invalid") ||
+      lowered.includes("not allowed")
+    ) {
+      return {
+        status: "failed",
+        detail: `CallMeBot gagal (${response.status}): ${rawText.replace(/<[^>]*>/g, " ").trim().slice(0, 140)}`,
+      };
+    }
+
+    return {
+      status: "sent",
+      detail: `Pesan WhatsApp terkirim via CallMeBot ke ${wa.target}.`,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Koneksi gagal";
+    return {
+      status: "failed",
+      detail: `WhatsApp (${wa.provider}) gagal: ${msg}`,
+    };
+  }
+}
+
 export async function sendNotificationAllChannels(params: {
   type: NotificationType;
   dedupKey?: string;
@@ -97,8 +303,9 @@ export async function sendNotificationAllChannels(params: {
   message: string;
   portalUrl: string;
   settings: AppSettings;
+  onlyChannel?: "whatsapp";
 }): Promise<{ skippedDuplicate: boolean; results: ChannelDispatchResult[] }> {
-  const { type, dedupKey, title, message, portalUrl, settings } = params;
+  const { type, dedupKey, title, message, portalUrl, settings, onlyChannel } = params;
 
   if (dedupKey) {
     const existing = await prisma.notificationLog.findFirst({
@@ -125,7 +332,29 @@ export async function sendNotificationAllChannels(params: {
   }
 
   const results: ChannelDispatchResult[] = [];
-  const config = getWebhookConfigStatus();
+  const config = getWebhookConfigStatus(settings);
+  const waConfig = resolveEffectiveWhatsappConfig(settings);
+
+  // Dedicated WhatsApp test path
+  if (onlyChannel === "whatsapp") {
+    const outcome = await dispatchWhatsapp({
+      wa: waConfig,
+      title,
+      message,
+      portalUrl,
+    });
+    results.push({ channel: "whatsapp", status: outcome.status, detail: outcome.detail });
+    await logNotification({
+      dedupKey: dedupKey ? `${dedupKey}:whatsapp` : undefined,
+      type,
+      channel: "whatsapp",
+      title,
+      message,
+      status: outcome.status,
+      errorDetail: outcome.status === "failed" ? outcome.detail : undefined,
+    });
+    return { skippedDuplicate: false, results };
+  }
 
   // 1. Web Push Notifications
   if (settings.webPushEnabled && config.vapidConfigured) {
@@ -254,79 +483,28 @@ export async function sendNotificationAllChannels(params: {
     }
   }
 
-  // 3. WhatsApp API Webhook (Fonnte or Wablas)
-  if (settings.webhookEnabled && config.whatsappConfigured && config.whatsappProvider) {
-    const target = process.env.WHATSAPP_TARGET!.trim();
-    const fullText = `${title}\n\n${message}\n\nPortal Monev: ${portalUrl}`;
-
-    try {
-      let response: Response;
-      if (config.whatsappProvider === "fonnte") {
-        const form = new URLSearchParams({
-          target,
-          message: fullText,
-        });
-        response = await fetch("https://api.fonnte.com/send", {
-          method: "POST",
-          headers: {
-            Authorization: process.env.FONNTE_TOKEN!.trim(),
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: form.toString(),
-        });
-      } else {
-        const domain = process.env.WABLAS_DOMAIN!.trim().replace(/\/+$/, "");
-        response = await fetch(`${domain}/api/send-message`, {
-          method: "POST",
-          headers: {
-            Authorization: process.env.WABLAS_TOKEN!.trim(),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            phone: target,
-            message: fullText,
-          }),
-        });
-      }
-
-      if (!response.ok) {
-        const bodyText = await response.text();
-        const detail = `WhatsApp (${config.whatsappProvider}) HTTP ${response.status}: ${bodyText.slice(0, 140)}`;
-        results.push({ channel: "whatsapp", status: "failed", detail });
-        await logNotification({
-          dedupKey: dedupKey ? `${dedupKey}:whatsapp` : undefined,
-          type,
-          channel: "whatsapp",
-          title,
-          message,
-          status: "failed",
-          errorDetail: detail,
-        });
-      } else {
-        const detail = `Notifikasi WhatsApp (${config.whatsappProvider}) terkirim.`;
-        results.push({ channel: "whatsapp", status: "sent", detail });
-        await logNotification({
-          dedupKey: dedupKey ? `${dedupKey}:whatsapp` : undefined,
-          type,
-          channel: "whatsapp",
-          title,
-          message,
-          status: "sent",
-        });
-      }
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "WhatsApp gagal";
-      results.push({ channel: "whatsapp", status: "failed", detail });
-      await logNotification({
-        dedupKey: dedupKey ? `${dedupKey}:whatsapp` : undefined,
-        type,
-        channel: "whatsapp",
-        title,
-        message,
-        status: "failed",
-        errorDetail: detail,
-      });
-    }
+  // 3. WhatsApp API (Fonnte, Wablas, or CallMeBot) via Settings UI or .env
+  if (settings.webhookEnabled && waConfig.configured) {
+    const waOutcome = await dispatchWhatsapp({
+      wa: waConfig,
+      title,
+      message,
+      portalUrl,
+    });
+    results.push({
+      channel: "whatsapp",
+      status: waOutcome.status,
+      detail: waOutcome.detail,
+    });
+    await logNotification({
+      dedupKey: dedupKey ? `${dedupKey}:whatsapp` : undefined,
+      type,
+      channel: "whatsapp",
+      title,
+      message,
+      status: waOutcome.status,
+      errorDetail: waOutcome.status === "failed" ? waOutcome.detail : undefined,
+    });
   }
 
   // Record a single system log when nothing actually attempted delivery so history remains transparent.
@@ -335,7 +513,7 @@ export async function sendNotificationAllChannels(params: {
     const detail =
       results.length > 0
         ? results.map((r) => r.detail).join(" ")
-        : "Tidak ada kanal notifikasi aktif. Aktifkan Web Push atau Webhook di Pengaturan.";
+        : "Tidak ada kanal notifikasi aktif. Aktifkan Web Push atau WhatsApp di Pengaturan.";
     results.push({
       channel: "system",
       status: "skipped",

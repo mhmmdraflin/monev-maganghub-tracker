@@ -188,7 +188,7 @@ export async function GET() {
         createdAt: n.createdAt.toISOString(),
       })),
       pushSubscriptionCount,
-      webhookStatus: getWebhookConfigStatus(),
+      webhookStatus: getWebhookConfigStatus(settings),
     });
   } catch (error) {
     console.error("GET /api/dashboard error:", error);

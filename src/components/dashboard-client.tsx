@@ -106,8 +106,9 @@ interface DashboardData {
   pushSubscriptionCount: number;
   webhookStatus: {
     telegramConfigured: boolean;
-    whatsappProvider: "fonnte" | "wablas" | null;
+    whatsappProvider: "fonnte" | "wablas" | "callmebot" | null;
     whatsappConfigured: boolean;
+    whatsappSource?: "database" | "env" | "none";
     vapidConfigured: boolean;
   };
 }
@@ -163,6 +164,13 @@ function notificationTypeLabel(type: string): string {
     default:
       return type;
   }
+}
+
+function whatsappProviderName(provider: "fonnte" | "wablas" | "callmebot" | null): string {
+  if (provider === "fonnte") return "Fonnte";
+  if (provider === "wablas") return "Wablas";
+  if (provider === "callmebot") return "CallMeBot";
+  return "";
 }
 
 function channelLabel(channel: string): string {
@@ -664,6 +672,24 @@ export function DashboardClient() {
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+                <dt className="text-[var(--muted)]">Pengingat WhatsApp</dt>
+                <dd>
+                  <Badge
+                    variant={
+                      settings.webhookEnabled && webhookStatus.whatsappConfigured
+                        ? "green"
+                        : "amber"
+                    }
+                  >
+                    {settings.webhookEnabled && webhookStatus.whatsappConfigured
+                      ? `Aktif (${whatsappProviderName(webhookStatus.whatsappProvider)})`
+                      : webhookStatus.whatsappConfigured
+                      ? "Nonaktif"
+                      : "Belum terhubung"}
+                  </Badge>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
                 <dt className="text-[var(--muted)]">Web Push browser</dt>
                 <dd>
                   <Badge variant={pushSubscriptionCount > 0 ? "green" : "amber"}>
@@ -695,13 +721,13 @@ export function DashboardClient() {
                 </Button>
               )}
               <Link
-                href="/settings#jadwal-kerja"
+                href="/settings#whatsapp"
                 className={cn(
                   buttonVariants({ variant: "secondary", size: "sm" }),
                   settings.trackingMode === "manual" ? "w-full" : "flex-1"
                 )}
               >
-                Atur Jadwal &amp; Notifikasi
+                Atur WhatsApp &amp; Notifikasi
               </Link>
             </div>
           </CardContent>

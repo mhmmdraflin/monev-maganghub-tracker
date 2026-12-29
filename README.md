@@ -97,12 +97,15 @@ File `vercel.json` sudah mengarah ke `/api/cron/reminders`. Isi variabel `CRON_S
 
 > Catatan: Untuk deployment serverless seperti Vercel, SQLite lokal (`file:./dev.db`) tidak persisten antar instance. Ganti datasource ke PostgreSQL/Turso jika menjalankan aplikasi di lingkungan serverless.
 
-## Mengaktifkan Webhook Eksternal (Opsional)
+## Mengaktifkan WhatsApp & Webhook Eksternal (Opsional)
 
-Atur variabel berikut di `.env`, lalu aktifkan toggle **Webhook Eksternal** di halaman **Pengaturan**:
+Untuk **WhatsApp**, Anda bisa langsung mengatur koneksi di halaman **Pengaturan** bagian **Koneksi WhatsApp** tanpa menyentuh file `.env` (mendukung **Fonnte**, **CallMeBot** gratis, dan **Wablas**), lalu klik **Test Kirim Pesan WA**.
+
+Sebagai alternatif melalui `.env`, atur variabel berikut lalu aktifkan toggle **Webhook Eksternal** di halaman **Pengaturan**:
 
 - **Telegram Bot:** isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID`. Pesan akan menyertakan tombol inline **Buka Portal Monev Maganghub**.
 - **WhatsApp via Fonnte:** isi `WHATSAPP_PROVIDER="fonnte"`, `FONNTE_TOKEN`, dan `WHATSAPP_TARGET`.
+- **WhatsApp via CallMeBot:** isi `WHATSAPP_PROVIDER="callmebot"`, `CALLMEBOT_API_KEY`, dan `WHATSAPP_TARGET`.
 - **WhatsApp via Wablas:** isi `WHATSAPP_PROVIDER="wablas"`, `WABLAS_DOMAIN`, `WABLAS_TOKEN`, dan `WHATSAPP_TARGET`.
 
 ## Verifikasi Logika Inti

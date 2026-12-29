@@ -1,19 +1,30 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { sendNotificationAllChannels } from "@/lib/notifications";
 import { ensureAppSettings } from "@/lib/scheduler";
 import { DEFAULT_TIMEZONE, formatDateTimeWita } from "@/lib/time";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
+    let channel: "whatsapp" | undefined;
+    try {
+      const body = (await request.json()) as { channel?: string };
+      if (body?.channel === "whatsapp") {
+        channel = "whatsapp";
+      }
+    } catch {
+      // Optional empty body means test all enabled channels.
+    }
+
     const settings = await ensureAppSettings();
     const nowLabel = formatDateTimeWita(new Date(), settings.timezone || DEFAULT_TIMEZONE);
 
     const outcome = await sendNotificationAllChannels({
       type: "test",
       title: "Uji Notifikasi Monev Maganghub",
-      message: `Pengiriman uji coba berhasil dipicu pada ${nowLabel} WITA. Gunakan tombol tautan untuk langsung membuka portal resmi Monev Maganghub.`,
+      message: `Pengiriman uji coba berhasil dipicu pada ${nowLabel} WITA. Gunakan tautan di bawah untuk langsung membuka portal resmi Monev Maganghub.`,
       portalUrl: settings.portalUrl,
       settings,
+      onlyChannel: channel,
     });
 
     return NextResponse.json({

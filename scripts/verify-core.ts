@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { getDayScheduleInfo, getPeriodDateKeys, parseWfhDays } from "../src/lib/holidays";
+import {
+  maskSecret,
+  normalizeWhatsappPhone,
+  resolveEffectiveWhatsappConfig,
+} from "../src/lib/notifications";
 import { prisma } from "../src/lib/prisma";
 import { runReminderCheck } from "../src/lib/scheduler";
 import {
@@ -55,6 +60,41 @@ async function main() {
   assert.equal(period1.startDate, "2026-12-14");
   assert.equal(period1.endDate, "2027-01-13");
   assert.equal(period1.dateKeys.length, 31);
+
+  // 1c. WhatsApp normalization, masking & DB/env precedence
+  assert.equal(normalizeWhatsappPhone("0812-3456-7890"), "6281234567890");
+  assert.equal(normalizeWhatsappPhone("+62 812 3456 7890"), "6281234567890");
+  assert.equal(normalizeWhatsappPhone("12345"), "");
+  assert.equal(maskSecret("abcdefghij"), "****ghij");
+  assert.equal(maskSecret("abc"), "****");
+  assert.equal(maskSecret(""), null);
+
+  const waFonnte = resolveEffectiveWhatsappConfig({
+    whatsappProvider: "fonnte",
+    whatsappTarget: "081234567890",
+    whatsappApiKey: "tok_12345678",
+    whatsappWablasDomain: "",
+  });
+  assert.equal(waFonnte.configured, true);
+  assert.equal(waFonnte.source, "database");
+  assert.equal(waFonnte.target, "6281234567890");
+
+  const waWablasIncomplete = resolveEffectiveWhatsappConfig({
+    whatsappProvider: "wablas",
+    whatsappTarget: "081234567890",
+    whatsappApiKey: "tok_12345678",
+    whatsappWablasDomain: "",
+  });
+  assert.equal(waWablasIncomplete.configured, false);
+
+  const waCallmebot = resolveEffectiveWhatsappConfig({
+    whatsappProvider: "callmebot",
+    whatsappTarget: "6281234567890",
+    whatsappApiKey: "998877",
+    whatsappWablasDomain: "",
+  });
+  assert.equal(waCallmebot.configured, true);
+  assert.equal(waCallmebot.provider, "callmebot");
 
   // 2. Sync service (manual & mock)
   const manualRes = await syncFromMonevPortal("manual");

@@ -30,6 +30,17 @@ interface HolidayEntry {
   kind: "libur_nasional" | "cuti_bersama";
 }
 
+interface WhatsappConfigState {
+  provider: "" | "fonnte" | "wablas" | "callmebot";
+  target: string;
+  wablasDomain: string;
+  hasApiKey: boolean;
+  apiKeyPreview: string | null;
+  effectiveProvider: "fonnte" | "wablas" | "callmebot" | null;
+  configured: boolean;
+  source: "database" | "env" | "none";
+}
+
 interface SettingsPayload {
   settings: {
     portalUrl: string;
@@ -45,12 +56,14 @@ interface SettingsPayload {
     periodStartDate: string;
     lastSyncAt: string | null;
   };
+  whatsappConfig: WhatsappConfigState;
   holidaysList: HolidayEntry[];
   pushSubscriptionCount: number;
   webhookStatus: {
     telegramConfigured: boolean;
-    whatsappProvider: "fonnte" | "wablas" | null;
+    whatsappProvider: "fonnte" | "wablas" | "callmebot" | null;
     whatsappConfigured: boolean;
+    whatsappSource?: "database" | "env" | "none";
     vapidConfigured: boolean;
   };
 }
@@ -127,6 +140,18 @@ export function SettingsClient() {
     vapidConfigured: false,
   });
 
+  // WhatsApp connection fields
+  const [waProvider, setWaProvider] = useState<"" | "fonnte" | "wablas" | "callmebot">("");
+  const [waTarget, setWaTarget] = useState("");
+  const [waWablasDomain, setWaWablasDomain] = useState("");
+  const [waApiKeyInput, setWaApiKeyInput] = useState("");
+  const [waHasApiKey, setWaHasApiKey] = useState(false);
+  const [waApiKeyPreview, setWaApiKeyPreview] = useState<string | null>(null);
+  const [waConfigured, setWaConfigured] = useState(false);
+  const [waSource, setWaSource] = useState<"database" | "env" | "none">("none");
+  const [testingWa, setTestingWa] = useState(false);
+  const [waTestResult, setWaTestResult] = useState<TestResult | null>(null);
+
   // Schedules state
   const [schedules, setSchedules] = useState<MonevScheduleItem[]>([]);
   const [newTitle, setNewTitle] = useState("");
@@ -172,6 +197,13 @@ export function SettingsClient() {
       setHolidaysList(settingsData.holidaysList ?? []);
       setPushCount(settingsData.pushSubscriptionCount);
       setWebhookStatus(settingsData.webhookStatus);
+      setWaProvider(settingsData.whatsappConfig?.provider ?? "");
+      setWaTarget(settingsData.whatsappConfig?.target ?? "");
+      setWaWablasDomain(settingsData.whatsappConfig?.wablasDomain ?? "");
+      setWaHasApiKey(Boolean(settingsData.whatsappConfig?.hasApiKey));
+      setWaApiKeyPreview(settingsData.whatsappConfig?.apiKeyPreview ?? null);
+      setWaConfigured(Boolean(settingsData.whatsappConfig?.configured));
+      setWaSource(settingsData.whatsappConfig?.source ?? "none");
       setSchedules(schedulesData.schedules);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Terjadi kesalahan saat memuat data.");
@@ -230,12 +262,17 @@ export function SettingsClient() {
           wfhDays,
           skipHolidays,
           periodStartDate,
+          whatsappProvider: waProvider,
+          whatsappTarget: waTarget,
+          whatsappWablasDomain: waWablasDomain,
+          whatsappApiKey: waApiKeyInput.trim() || undefined,
         }),
       });
       const json = (await response.json()) as { error?: string };
       if (!response.ok) {
         throw new Error(json.error || "Gagal menyimpan pengaturan.");
       }
+      setWaApiKeyInput("");
       setStatusMessage({ tone: "green", text: "Pengaturan berhasil disimpan." });
       await loadAll();
     } catch (err) {
@@ -245,6 +282,63 @@ export function SettingsClient() {
       });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleClearWaToken() {
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearWhatsappApiKey: true }),
+      });
+      if (!response.ok) throw new Error("Gagal menghapus token WhatsApp.");
+      setWaApiKeyInput("");
+      setStatusMessage({ tone: "amber", text: "Token/API Key WhatsApp dihapus." });
+      await loadAll();
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Gagal menghapus token.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleTestWhatsapp() {
+    setTestingWa(true);
+    setWaTestResult(null);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/notifications/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: "whatsapp" }),
+      });
+      const json = (await response.json()) as {
+        ok?: boolean;
+        results?: TestResult[];
+        error?: string;
+      };
+      if (!response.ok || !json.results || json.results.length === 0) {
+        throw new Error(json.error || "Gagal menguji pengiriman WhatsApp.");
+      }
+      const result = json.results[0];
+      setWaTestResult(result);
+      setStatusMessage({
+        tone: result.status === "sent" ? "green" : "red",
+        text: result.detail,
+      });
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Uji kirim WhatsApp gagal.",
+      });
+    } finally {
+      setTestingWa(false);
     }
   }
 
@@ -658,6 +752,197 @@ export function SettingsClient() {
                 ))}
               </ul>
             </details>
+          </CardContent>
+        </Card>
+
+        <Card id="whatsapp">
+          <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <BellIcon width={18} height={18} />
+                Koneksi WhatsApp (Pengingat {dailyReminderTime} WITA)
+              </CardTitle>
+              <CardDescription>
+                Saat jam {dailyReminderTime} WITA pada hari kerja dan logbook masih Belum Diisi, pengingat beserta link portal Monev otomatis dikirim ke nomor WhatsApp Anda.
+              </CardDescription>
+            </div>
+            <Badge
+              variant={webhookEnabled && waConfigured ? "green" : "amber"}
+              className="self-start shrink-0"
+            >
+              {webhookEnabled && waConfigured
+                ? `Terhubung (${waSource === "env" ? ".env" : "UI"})`
+                : waConfigured
+                ? "Siap (toggle mati)"
+                : "Belum terhubung"}
+            </Badge>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+              <div>
+                <Label htmlFor="wa-webhook-enabled" className="text-sm font-semibold">
+                  Aktifkan Pengiriman WhatsApp &amp; Webhook
+                </Label>
+                <p className="text-xs text-[var(--muted)]">
+                  Berlaku untuk pengingat harian {dailyReminderTime} WITA serta tenggat Monev H-3, H-1, dan Hari-H.
+                </p>
+              </div>
+              <Switch
+                id="wa-webhook-enabled"
+                checked={webhookEnabled}
+                onCheckedChange={setWebhookEnabled}
+                aria-label="Aktifkan pengiriman WhatsApp dan webhook"
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="wa-provider">Layanan WhatsApp</Label>
+                <Select
+                  id="wa-provider"
+                  value={waProvider}
+                  onChange={(e) =>
+                    setWaProvider(
+                      e.target.value as "" | "fonnte" | "wablas" | "callmebot"
+                    )
+                  }
+                >
+                  <option value="">Tidak digunakan</option>
+                  <option value="fonnte">Fonnte (Gateway WA Indonesia, scan QR)</option>
+                  <option value="callmebot">CallMeBot (Gratis untuk WA pribadi, tanpa QR)</option>
+                  <option value="wablas">Wablas (Gateway WA Bisnis)</option>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="wa-target">Nomor WhatsApp Tujuan</Label>
+                <Input
+                  id="wa-target"
+                  type="tel"
+                  value={waTarget}
+                  onChange={(e) => setWaTarget(e.target.value)}
+                  placeholder="081234567890 atau 6281234567890"
+                  className="font-mono-num"
+                />
+              </div>
+            </div>
+
+            {waProvider === "wablas" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="wa-wablas-domain">Domain Server Wablas</Label>
+                <Input
+                  id="wa-wablas-domain"
+                  type="url"
+                  value={waWablasDomain}
+                  onChange={(e) => setWaWablasDomain(e.target.value)}
+                  placeholder="https://solo.wablas.com"
+                />
+              </div>
+            )}
+
+            {waProvider !== "" && (
+              <>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="wa-api-key">
+                      {waProvider === "callmebot"
+                        ? "API Key CallMeBot"
+                        : waProvider === "fonnte"
+                        ? "Token Device Fonnte"
+                        : "Token API Wablas"}
+                    </Label>
+                    {waHasApiKey && (
+                      <div className="flex items-center gap-2">
+                        <Badge variant="green">
+                          Tersimpan ({waApiKeyPreview})
+                        </Badge>
+                        <button
+                          type="button"
+                          onClick={handleClearWaToken}
+                          className="min-h-[32px] px-2 text-xs font-semibold text-[var(--status-red-text)] underline cursor-pointer"
+                        >
+                          Hapus Token
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <Input
+                    id="wa-api-key"
+                    type="password"
+                    value={waApiKeyInput}
+                    onChange={(e) => setWaApiKeyInput(e.target.value)}
+                    placeholder={
+                      waHasApiKey
+                        ? "Biarkan kosong jika tidak ingin mengganti token"
+                        : "Tempel token atau API key di sini"
+                    }
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div className="rounded-md border border-[var(--border)] bg-[var(--inset)] p-3.5 text-xs text-[var(--muted)] space-y-1.5">
+                  <div className="font-semibold text-[var(--ink)]">
+                    Langkah cepat aktivasi {waProvider === "fonnte" ? "Fonnte" : waProvider === "callmebot" ? "CallMeBot" : "Wablas"}:
+                  </div>
+                  {waProvider === "fonnte" && (
+                    <ol className="list-decimal pl-4 space-y-1">
+                      <li>Daftar di fonnte.com lalu hubungkan nomor WA Anda via scan QR.</li>
+                      <li>Buka menu Device dan salin Token Device.</li>
+                      <li>Masukkan nomor tujuan, tempel token di atas, klik Simpan, lalu Test Kirim Pesan WA.</li>
+                    </ol>
+                  )}
+                  {waProvider === "callmebot" && (
+                    <ol className="list-decimal pl-4 space-y-1">
+                      <li>Simpan nomor bot CallMeBot (+34 644 71 81 99) di kontak HP Anda.</li>
+                      <li>Kirim pesan WhatsApp ke bot tersebut: <code className="font-mono-num text-[var(--ink)]">I allow callmebot to send me messages</code></li>
+                      <li>Salin API Key yang dibalas bot, tempel di atas, klik Simpan, lalu Test Kirim Pesan WA.</li>
+                    </ol>
+                  )}
+                  {waProvider === "wablas" && (
+                    <ol className="list-decimal pl-4 space-y-1">
+                      <li>Login ke dashboard Wablas dan pastikan device berstatus Connected.</li>
+                      <li>Salin domain server (contoh: https://solo.wablas.com) dan API Token.</li>
+                      <li>Isi form di atas, klik Simpan, lalu Test Kirim Pesan WA.</li>
+                    </ol>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center pt-1">
+              <Button type="submit" variant="primary" disabled={saving}>
+                <CheckIcon width={16} height={16} />
+                <span>{saving ? "Menyimpan..." : "Simpan Konfigurasi WA"}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={testingWa || !waConfigured}
+                onClick={handleTestWhatsapp}
+              >
+                <BellIcon width={16} height={16} />
+                <span>{testingWa ? "Mengirim ke WA..." : "Test Kirim Pesan WA"}</span>
+              </Button>
+            </div>
+
+            {waTestResult && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-2 rounded-md border px-3.5 py-2.5 text-sm",
+                  waTestResult.status === "sent"
+                    ? "border-[var(--status-green-border)] bg-[var(--status-green-bg)] text-[var(--status-green-text)]"
+                    : "border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-[var(--status-red-text)]"
+                )}
+              >
+                <span>{waTestResult.detail}</span>
+                <Badge variant={waTestResult.status === "sent" ? "green" : "red"}>
+                  {waTestResult.status === "sent" ? "Terkirim" : "Gagal"}
+                </Badge>
+              </div>
+            )}
           </CardContent>
         </Card>
 

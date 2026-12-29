@@ -1,13 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAllHolidaysList, parseWfhDays, serializeWfhDays } from "@/lib/holidays";
-import { getWebhookConfigStatus } from "@/lib/notifications";
+import {
+  getWebhookConfigStatus,
+  maskSecret,
+  normalizeWhatsappPhone,
+  resolveEffectiveWhatsappConfig,
+} from "@/lib/notifications";
 import { ensureAppSettings } from "@/lib/scheduler";
 import { isValidDateKey, isValidTimeHHMM } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
 const ALLOWED_MODES = new Set(["manual", "sync_mock", "sync_api"]);
+const ALLOWED_WA_PROVIDERS = new Set(["", "fonnte", "wablas", "callmebot"]);
 
 function isSafeHttpUrl(raw: string): boolean {
   try {
@@ -25,6 +31,8 @@ export async function GET() {
       prisma.pushSubscription.count(),
     ]);
 
+    const effectiveWa = resolveEffectiveWhatsappConfig(settings);
+
     return NextResponse.json({
       settings: {
         portalUrl: settings.portalUrl,
@@ -40,9 +48,19 @@ export async function GET() {
         periodStartDate: settings.periodStartDate,
         lastSyncAt: settings.lastSyncAt ? settings.lastSyncAt.toISOString() : null,
       },
+      whatsappConfig: {
+        provider: settings.whatsappProvider || "",
+        target: settings.whatsappTarget || "",
+        wablasDomain: settings.whatsappWablasDomain || "",
+        hasApiKey: Boolean(settings.whatsappApiKey),
+        apiKeyPreview: maskSecret(settings.whatsappApiKey),
+        effectiveProvider: effectiveWa.provider,
+        configured: effectiveWa.configured,
+        source: effectiveWa.source,
+      },
       holidaysList: getAllHolidaysList(),
       pushSubscriptionCount,
-      webhookStatus: getWebhookConfigStatus(),
+      webhookStatus: getWebhookConfigStatus(settings),
     });
   } catch (error) {
     console.error("GET /api/settings error:", error);
@@ -63,6 +81,11 @@ export async function PATCH(request: NextRequest) {
       wfhDays: number[] | string;
       skipHolidays: boolean;
       periodStartDate: string;
+      whatsappProvider: string;
+      whatsappTarget: string;
+      whatsappApiKey: string;
+      clearWhatsappApiKey: boolean;
+      whatsappWablasDomain: string;
     }>;
 
     const data: Record<string, string | boolean> = {};
@@ -118,6 +141,50 @@ export async function PATCH(request: NextRequest) {
       data.periodStartDate = trimmed;
     }
 
+    if (typeof body.whatsappProvider === "string") {
+      const normalized = body.whatsappProvider.trim().toLowerCase();
+      if (!ALLOWED_WA_PROVIDERS.has(normalized)) {
+        return NextResponse.json(
+          { error: "Layanan WhatsApp tidak valid (fonnte, callmebot, atau wablas)." },
+          { status: 400 }
+        );
+      }
+      data.whatsappProvider = normalized;
+    }
+
+    if (typeof body.whatsappTarget === "string") {
+      const raw = body.whatsappTarget.trim();
+      if (raw === "") {
+        data.whatsappTarget = "";
+      } else {
+        const normalizedPhone = normalizeWhatsappPhone(raw);
+        if (!normalizedPhone) {
+          return NextResponse.json(
+            { error: "Nomor WhatsApp tidak valid. Gunakan format 0812xxxx atau 62812xxxx." },
+            { status: 400 }
+          );
+        }
+        data.whatsappTarget = normalizedPhone;
+      }
+    }
+
+    if (body.clearWhatsappApiKey === true) {
+      data.whatsappApiKey = "";
+    } else if (typeof body.whatsappApiKey === "string" && body.whatsappApiKey.trim() !== "") {
+      data.whatsappApiKey = body.whatsappApiKey.trim();
+    }
+
+    if (typeof body.whatsappWablasDomain === "string") {
+      const raw = body.whatsappWablasDomain.trim().replace(/\/+$/, "");
+      if (raw !== "" && !isSafeHttpUrl(raw)) {
+        return NextResponse.json(
+          { error: "Domain server Wablas wajib diawali http:// atau https://." },
+          { status: 400 }
+        );
+      }
+      data.whatsappWablasDomain = raw;
+    }
+
     if (typeof body.dailyReminderEnabled === "boolean") {
       data.dailyReminderEnabled = body.dailyReminderEnabled;
     }
@@ -137,6 +204,8 @@ export async function PATCH(request: NextRequest) {
       data,
     });
 
+    const effectiveWa = resolveEffectiveWhatsappConfig(updated);
+
     return NextResponse.json({
       ok: true,
       settings: {
@@ -153,6 +222,17 @@ export async function PATCH(request: NextRequest) {
         periodStartDate: updated.periodStartDate,
         lastSyncAt: updated.lastSyncAt ? updated.lastSyncAt.toISOString() : null,
       },
+      whatsappConfig: {
+        provider: updated.whatsappProvider || "",
+        target: updated.whatsappTarget || "",
+        wablasDomain: updated.whatsappWablasDomain || "",
+        hasApiKey: Boolean(updated.whatsappApiKey),
+        apiKeyPreview: maskSecret(updated.whatsappApiKey),
+        effectiveProvider: effectiveWa.provider,
+        configured: effectiveWa.configured,
+        source: effectiveWa.source,
+      },
+      webhookStatus: getWebhookConfigStatus(updated),
     });
   } catch (error) {
     console.error("PATCH /api/settings error:", error);
