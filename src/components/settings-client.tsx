@@ -156,6 +156,7 @@ export function SettingsClient() {
   const [checkingOpenwa, setCheckingOpenwa] = useState(false);
   const [testingWa, setTestingWa] = useState(false);
   const [waTestResult, setWaTestResult] = useState<TestResult | null>(null);
+  const [copiedCallMeBot, setCopiedCallMeBot] = useState(false);
 
   // Schedules state
   const [schedules, setSchedules] = useState<MonevScheduleItem[]>([]);
@@ -985,13 +986,69 @@ export function SettingsClient() {
                       <li>Masukkan nomor tujuan, tempel token di atas, klik Simpan, lalu Test Kirim Pesan WA.</li>
                     </ol>
                   )}
-                  {waProvider === "callmebot" && (
-                    <ol className="list-decimal pl-4 space-y-1">
-                      <li>Simpan nomor bot CallMeBot (+34 644 71 81 99) di kontak HP Anda.</li>
-                      <li>Kirim pesan WhatsApp ke bot tersebut: <code className="font-mono-num text-[var(--ink)]">I allow callmebot to send me messages</code></li>
-                      <li>Salin API Key yang dibalas bot, tempel di atas, klik Simpan, lalu Test Kirim Pesan WA.</li>
-                    </ol>
-                  )}
+                  {waProvider === "callmebot" && (() => {
+                    const digits = waTarget.replace(/[^\d]/g, "");
+                    const normalizedPhone = digits
+                      ? digits.startsWith("0")
+                        ? `62${digits.slice(1)}`
+                        : digits
+                      : "6281234567890";
+                    const sampleText = encodeURIComponent(
+                      `Pengingat Logbook Monev Maganghub: ${portalUrl}`
+                    );
+                    const previewLink = `https://api.callmebot.com/whatsapp.php?phone=+${normalizedPhone}&text=${sampleText}&apikey=APIKEY_ANDA`;
+                    return (
+                      <div className="space-y-2.5">
+                        <ol className="list-decimal pl-4 space-y-1">
+                          <li>
+                            Buka{" "}
+                            <a
+                              href="https://www.callmebot.com/blog/free-api-whatsapp-messages/"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[var(--accent-link)] underline"
+                            >
+                              halaman resmi CallMeBot
+                            </a>{" "}
+                            untuk mengambil nomor bot aktif terbaru, lalu simpan di kontak HP.
+                          </li>
+                          <li>
+                            Kirim pesan WhatsApp ke bot tersebut:{" "}
+                            <code className="font-mono-num text-[var(--ink)]">
+                              I allow callmebot to send me messages
+                            </code>
+                          </li>
+                          <li>
+                            Salin API Key yang dibalas bot, tempel di kolom API Key, klik Simpan, lalu Test Kirim Pesan WA.
+                          </li>
+                        </ol>
+                        <div className="space-y-1.5 border-t border-[var(--border)] pt-2.5">
+                          <div className="font-semibold text-[var(--ink)]">
+                            Template Link API CallMeBot (memakai parameter <code className="font-mono-num">text</code>):
+                          </div>
+                          <code className="block break-all rounded border border-[var(--border)] bg-[var(--card)] p-2 font-mono-num text-[11px] text-[var(--ink)]">
+                            {previewLink}
+                          </code>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(previewLink);
+                                setCopiedCallMeBot(true);
+                                setTimeout(() => setCopiedCallMeBot(false), 2000);
+                              } catch {
+                                setCopiedCallMeBot(false);
+                              }
+                            }}
+                          >
+                            {copiedCallMeBot ? "Tersalin" : "Salin Template Link"}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {waProvider === "wablas" && (
                     <ol className="list-decimal pl-4 space-y-1">
                       <li>Login ke dashboard Wablas dan pastikan device berstatus Connected.</li>

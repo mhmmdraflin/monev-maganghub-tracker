@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { getDayScheduleInfo, getPeriodDateKeys, parseWfhDays } from "../src/lib/holidays";
 import {
+  buildCallMeBotUrl,
   maskSecret,
   normalizeOpenwaApiBase,
   normalizeOpenwaChatId,
@@ -97,6 +98,16 @@ async function main() {
   });
   assert.equal(waCallmebot.configured, true);
   assert.equal(waCallmebot.provider, "callmebot");
+
+  const cmbUrl = buildCallMeBotUrl({
+    phone: "0896011007333",
+    text: "Pengingat Monev",
+    apikey: "123456",
+  });
+  assert.equal(
+    cmbUrl,
+    "https://api.callmebot.com/whatsapp.php?phone=+62896011007333&text=Pengingat%20Monev&apikey=123456"
+  );
 
   // 1d. OpenWA URL & chatId helpers + config resolution
   assert.equal(normalizeOpenwaApiBase("http://localhost:2785/"), "http://localhost:2785");

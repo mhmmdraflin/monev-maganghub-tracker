@@ -62,6 +62,31 @@ export function maskSecret(secret: string): string | null {
   return `****${trimmed.slice(-4)}`;
 }
 
+export function buildCallMeBotUrl(params: {
+  phone: string;
+  text: string;
+  apikey: string;
+}): string {
+  const normalized = normalizeWhatsappPhone(params.phone);
+  const phoneWithPlus = normalized ? `+${normalized}` : params.phone.trim();
+  const encodedPhone = encodeURIComponent(phoneWithPlus).replace(/%2B/gi, "+");
+  const encodedText = encodeURIComponent(params.text);
+  const encodedKey = encodeURIComponent(params.apikey.trim());
+  return `https://api.callmebot.com/whatsapp.php?phone=${encodedPhone}&text=${encodedText}&apikey=${encodedKey}`;
+}
+
+export function buildCallMeBotPreviewUrl(params: {
+  phone: string;
+  portalUrl: string;
+}): string {
+  const sampleText = `Pengingat Logbook Monev Maganghub: ${params.portalUrl}`;
+  return buildCallMeBotUrl({
+    phone: params.phone || "6281234567890",
+    text: sampleText,
+    apikey: "APIKEY_ANDA",
+  });
+}
+
 type WhatsappSettingsSubset = Partial<
   Pick<
     AppSettings,
@@ -404,12 +429,13 @@ async function dispatchWhatsapp(params: {
     }
 
     // CallMeBot (free personal WhatsApp API via HTTP GET)
-    const url = new URL("https://api.callmebot.com/whatsapp.php");
-    url.searchParams.set("phone", wa.target);
-    url.searchParams.set("text", fullText);
-    url.searchParams.set("apikey", wa.apiKey);
+    const callMeBotUrl = buildCallMeBotUrl({
+      phone: wa.target,
+      text: fullText,
+      apikey: wa.apiKey,
+    });
 
-    const response = await fetch(url.toString(), { method: "GET" });
+    const response = await fetch(callMeBotUrl, { method: "GET" });
     const rawText = await response.text();
     const lowered = rawText.toLowerCase();
     if (
