@@ -1,0 +1,848 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  AlertIcon,
+  BellIcon,
+  CalendarIcon,
+  CheckIcon,
+  ExternalLinkIcon,
+  PlusIcon,
+  TrashIcon,
+} from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input, Label, Select } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+
+interface SettingsPayload {
+  settings: {
+    portalUrl: string;
+    timezone: string;
+    dailyReminderTime: string;
+    dailyReminderEnabled: boolean;
+    monevReminderEnabled: boolean;
+    webPushEnabled: boolean;
+    webhookEnabled: boolean;
+    trackingMode: "manual" | "sync_mock" | "sync_api";
+    lastSyncAt: string | null;
+  };
+  pushSubscriptionCount: number;
+  webhookStatus: {
+    telegramConfigured: boolean;
+    whatsappProvider: "fonnte" | "wablas" | null;
+    whatsappConfigured: boolean;
+    vapidConfigured: boolean;
+  };
+}
+
+interface MonevScheduleItem {
+  id: string;
+  title: string;
+  frequency: "weekly" | "monthly" | "custom";
+  dueDate: string;
+  formattedDueDate: string;
+  isCompleted: boolean;
+}
+
+interface TestResult {
+  channel: string;
+  status: "sent" | "skipped" | "failed";
+  detail: string;
+}
+
+function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray.buffer;
+}
+
+function frequencyLabel(freq: string): string {
+  if (freq === "weekly") return "Mingguan";
+  if (freq === "monthly") return "Bulanan";
+  return "Kustom";
+}
+
+export function SettingsClient() {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{
+    tone: "green" | "amber" | "red";
+    text: string;
+  } | null>(null);
+
+  // Settings fields
+  const [portalUrl, setPortalUrl] = useState("https://maganghub.kemnaker.go.id");
+  const [timezone, setTimezone] = useState("Asia/Makassar");
+  const [dailyReminderTime, setDailyReminderTime] = useState("16:00");
+  const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
+  const [monevReminderEnabled, setMonevReminderEnabled] = useState(true);
+  const [webPushEnabled, setWebPushEnabled] = useState(true);
+  const [webhookEnabled, setWebhookEnabled] = useState(false);
+  const [trackingMode, setTrackingMode] = useState<"manual" | "sync_mock" | "sync_api">("manual");
+  const [pushCount, setPushCount] = useState(0);
+  const [webhookStatus, setWebhookStatus] = useState<SettingsPayload["webhookStatus"]>({
+    telegramConfigured: false,
+    whatsappProvider: null,
+    whatsappConfigured: false,
+    vapidConfigured: false,
+  });
+
+  // Schedules state
+  const [schedules, setSchedules] = useState<MonevScheduleItem[]>([]);
+  const [newTitle, setNewTitle] = useState("");
+  const [newFrequency, setNewFrequency] = useState<"weekly" | "monthly" | "custom">("monthly");
+  const [newDueDate, setNewDueDate] = useState("");
+  const [addingSchedule, setAddingSchedule] = useState(false);
+  const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
+
+  // Browser Web Push state
+  const [pushSupported, setPushSupported] = useState(false);
+  const [browserPermission, setBrowserPermission] = useState<NotificationPermission | "unsupported">("unsupported");
+  const [isSubscribedLocally, setIsSubscribedLocally] = useState(false);
+  const [busyPush, setBusyPush] = useState(false);
+
+  // Test notification state
+  const [testingNotify, setTestingNotify] = useState(false);
+  const [testResults, setTestResults] = useState<TestResult[] | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      const [settingsRes, schedulesRes] = await Promise.all([
+        fetch("/api/settings", { cache: "no-store" }),
+        fetch("/api/schedules", { cache: "no-store" }),
+      ]);
+      if (!settingsRes.ok || !schedulesRes.ok) {
+        throw new Error("Gagal memuat pengaturan atau jadwal Monev.");
+      }
+      const settingsData = (await settingsRes.json()) as SettingsPayload;
+      const schedulesData = (await schedulesRes.json()) as { schedules: MonevScheduleItem[] };
+
+      setPortalUrl(settingsData.settings.portalUrl);
+      setTimezone(settingsData.settings.timezone);
+      setDailyReminderTime(settingsData.settings.dailyReminderTime);
+      setDailyReminderEnabled(settingsData.settings.dailyReminderEnabled);
+      setMonevReminderEnabled(settingsData.settings.monevReminderEnabled);
+      setWebPushEnabled(settingsData.settings.webPushEnabled);
+      setWebhookEnabled(settingsData.settings.webhookEnabled);
+      setTrackingMode(settingsData.settings.trackingMode);
+      setPushCount(settingsData.pushSubscriptionCount);
+      setWebhookStatus(settingsData.webhookStatus);
+      setSchedules(schedulesData.schedules);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan saat memuat data.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    const supported =
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      "serviceWorker" in navigator &&
+      "PushManager" in window;
+    setPushSupported(supported);
+    if (!supported) {
+      setBrowserPermission("unsupported");
+      return;
+    }
+    setBrowserPermission(Notification.permission);
+    navigator.serviceWorker
+      .getRegistration("/sw.js")
+      .then((reg) => reg?.pushManager.getSubscription())
+      .then((sub) => setIsSubscribedLocally(Boolean(sub)))
+      .catch(() => {});
+  }, []);
+
+  async function handleSaveSettings(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          portalUrl,
+          dailyReminderTime,
+          dailyReminderEnabled,
+          monevReminderEnabled,
+          webPushEnabled,
+          webhookEnabled,
+          trackingMode,
+        }),
+      });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(json.error || "Gagal menyimpan pengaturan.");
+      }
+      setStatusMessage({ tone: "green", text: "Pengaturan berhasil disimpan." });
+      await loadAll();
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Gagal menyimpan pengaturan.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddSchedule(event: React.FormEvent) {
+    event.preventDefault();
+    setAddingSchedule(true);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/schedules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newTitle,
+          frequency: newFrequency,
+          dueDate: newDueDate,
+        }),
+      });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(json.error || "Gagal menambahkan jadwal Monev.");
+      }
+      setNewTitle("");
+      setNewDueDate("");
+      setStatusMessage({ tone: "green", text: "Jadwal Monev ditambahkan." });
+      await loadAll();
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Gagal menambahkan jadwal.",
+      });
+    } finally {
+      setAddingSchedule(false);
+    }
+  }
+
+  async function handleToggleSchedule(item: MonevScheduleItem) {
+    setBusyScheduleId(item.id);
+    setStatusMessage(null);
+    try {
+      const response = await fetch(`/api/schedules/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isCompleted: !item.isCompleted }),
+      });
+      if (!response.ok) throw new Error("Gagal memperbarui jadwal.");
+      await loadAll();
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Gagal memperbarui jadwal.",
+      });
+    } finally {
+      setBusyScheduleId(null);
+    }
+  }
+
+  async function handleDeleteSchedule(item: MonevScheduleItem) {
+    setBusyScheduleId(item.id);
+    setStatusMessage(null);
+    try {
+      const response = await fetch(`/api/schedules/${item.id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error("Gagal menghapus jadwal.");
+      setStatusMessage({ tone: "amber", text: `Jadwal "${item.title}" dihapus.` });
+      await loadAll();
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Gagal menghapus jadwal.",
+      });
+    } finally {
+      setBusyScheduleId(null);
+    }
+  }
+
+  async function handleSubscribeBrowserPush() {
+    if (!pushSupported) return;
+    setBusyPush(true);
+    setStatusMessage(null);
+    try {
+      const keyRes = await fetch("/api/push/subscribe", { cache: "no-store" });
+      const { publicKey } = (await keyRes.json()) as { publicKey: string | null };
+      if (!publicKey) {
+        throw new Error(
+          "VAPID public key belum tersedia di .env. Jalankan npm run vapid:generate lalu restart server."
+        );
+      }
+
+      const permission = await Notification.requestPermission();
+      setBrowserPermission(permission);
+      if (permission !== "granted") {
+        throw new Error("Izin notifikasi ditolak oleh browser.");
+      }
+
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+
+      const saveRes = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription.toJSON()),
+      });
+      if (!saveRes.ok) {
+        throw new Error("Gagal menyimpan langganan Web Push di server.");
+      }
+
+      setIsSubscribedLocally(true);
+      setStatusMessage({
+        tone: "green",
+        text: "Notifikasi Web Push browser berhasil diaktifkan.",
+      });
+      await loadAll();
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Gagal mengaktifkan Web Push.",
+      });
+    } finally {
+      setBusyPush(false);
+    }
+  }
+
+  async function handleUnsubscribeBrowserPush() {
+    if (!pushSupported) return;
+    setBusyPush(true);
+    setStatusMessage(null);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        });
+        await sub.unsubscribe();
+      }
+      setIsSubscribedLocally(false);
+      setStatusMessage({ tone: "amber", text: "Langganan Web Push browser dinonaktifkan." });
+      await loadAll();
+    } catch {
+      setStatusMessage({ tone: "red", text: "Gagal menonaktifkan Web Push." });
+    } finally {
+      setBusyPush(false);
+    }
+  }
+
+  async function handleTestNotification() {
+    setTestingNotify(true);
+    setTestResults(null);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/notifications/test", { method: "POST" });
+      const json = (await response.json()) as {
+        ok?: boolean;
+        results?: TestResult[];
+        error?: string;
+      };
+      if (!response.ok || !json.results) {
+        throw new Error(json.error || "Gagal menjalankan uji notifikasi.");
+      }
+      setTestResults(json.results);
+      const anySent = json.results.some((r) => r.status === "sent");
+      const anyFailed = json.results.some((r) => r.status === "failed");
+      setStatusMessage({
+        tone: anySent ? "green" : anyFailed ? "red" : "amber",
+        text: anySent
+          ? "Notifikasi uji coba berhasil dikirim."
+          : "Uji notifikasi tercatat. Lihat rincian kanal di bawah.",
+      });
+    } catch (err) {
+      setStatusMessage({
+        tone: "red",
+        text: err instanceof Error ? err.message : "Uji notifikasi gagal.",
+      });
+    } finally {
+      setTestingNotify(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-4" role="status" aria-live="polite">
+        <p className="text-sm font-medium text-[var(--muted)]">Memuat pengaturan...</p>
+        <div className="h-48 rounded-lg border border-[var(--border)] bg-[var(--card)]" />
+        <div className="h-48 rounded-lg border border-[var(--border)] bg-[var(--card)]" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Card className="border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-[var(--status-red-text)]">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <AlertIcon width={20} height={20} />
+            Gagal Memuat Pengaturan
+          </CardTitle>
+          <CardDescription className="text-[var(--status-red-text)]">
+            {error}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="secondary" onClick={loadAll}>
+            Muat Ulang
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
+          Pengaturan Tracker &amp; Notifikasi
+        </h1>
+        <p className="text-sm text-[var(--muted)]">
+          Atur tautan portal resmi, jam pengingat ({timezone}), jadwal Monev, dan kanal notifikasi.
+        </p>
+      </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "flex items-center justify-between gap-3 rounded-md border px-4 py-3 text-sm font-medium",
+            statusMessage.tone === "green" &&
+              "border-[var(--status-green-border)] bg-[var(--status-green-bg)] text-[var(--status-green-text)]",
+            statusMessage.tone === "amber" &&
+              "border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber-text)]",
+            statusMessage.tone === "red" &&
+              "border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-[var(--status-red-text)]"
+          )}
+        >
+          <span>{statusMessage.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusMessage(null)}
+            className="min-h-[32px] px-2 text-xs font-semibold underline cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={handleSaveSettings} className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Portal Monev &amp; Mode Tracking</CardTitle>
+            <CardDescription>
+              URL ini dipakai pada tombol quick link dan tombol aksi di notifikasi.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="portal-url">URL Portal Monev Maganghub</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="portal-url"
+                  type="url"
+                  required
+                  value={portalUrl}
+                  onChange={(e) => setPortalUrl(e.target.value)}
+                  placeholder="https://maganghub.kemnaker.go.id"
+                />
+                <a
+                  href={portalUrl || "https://maganghub.kemnaker.go.id"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    buttonVariants({ variant: "secondary" }),
+                    "shrink-0"
+                  )}
+                >
+                  <span>Cek Tautan</span>
+                  <ExternalLinkIcon width={15} height={15} />
+                </a>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="tracking-mode">Mode Tracking Status</Label>
+              <Select
+                id="tracking-mode"
+                value={trackingMode}
+                onChange={(e) =>
+                  setTrackingMode(e.target.value as "manual" | "sync_mock" | "sync_api")
+                }
+              >
+                <option value="manual">Manual (Default: tandai sendiri di dashboard)</option>
+                <option value="sync_mock">Read-Only Sync (Mock mode untuk uji integrasi)</option>
+                <option value="sync_api">Read-Only Sync (API eksternal via .env)</option>
+              </Select>
+              <p className="text-xs text-[var(--muted)]">
+                Logika sinkronisasi berada di{" "}
+                <code className="font-mono-num text-[var(--ink)]">src/services/monevSync.ts</code>{" "}
+                dan hanya membaca status (read-only).
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card id="notifikasi">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <BellIcon width={18} height={18} />
+              Jadwal Pengingat &amp; Kanal Notifikasi
+            </CardTitle>
+            <CardDescription>
+              Pengingat harian hanya terkirim jika status hari ini masih Belum Diisi.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+              <div>
+                <Label htmlFor="daily-enabled" className="text-sm font-semibold">
+                  Pengingat Harian Logbook
+                </Label>
+                <p className="text-xs text-[var(--muted)]">
+                  Kirim pengingat otomatis jika logbook hari ini belum ditandai selesai.
+                </p>
+              </div>
+              <Switch
+                id="daily-enabled"
+                checked={dailyReminderEnabled}
+                onCheckedChange={setDailyReminderEnabled}
+                aria-label="Aktifkan pengingat harian logbook"
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 border-b border-[var(--border)] pb-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="reminder-time">Jam Pengingat Harian (WITA)</Label>
+                <Input
+                  id="reminder-time"
+                  type="time"
+                  required
+                  value={dailyReminderTime}
+                  onChange={(e) => setDailyReminderTime(e.target.value)}
+                  className="font-mono-num"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-1 sm:pt-6">
+                <div>
+                  <Label htmlFor="monev-enabled" className="text-sm font-semibold">
+                    Pengingat Tenggat Monev (H-3, H-1, Hari-H)
+                  </Label>
+                </div>
+                <Switch
+                  id="monev-enabled"
+                  checked={monevReminderEnabled}
+                  onCheckedChange={setMonevReminderEnabled}
+                  aria-label="Aktifkan pengingat tenggat Monev"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 border-b border-[var(--border)] pb-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label htmlFor="webpush-enabled" className="text-sm font-semibold">
+                    Web Push Notification (Browser)
+                  </Label>
+                  <p className="text-xs text-[var(--muted)]">
+                    Perangkat terdaftar: {pushCount}. Status izin browser:{" "}
+                    {browserPermission === "unsupported"
+                      ? "Tidak didukung"
+                      : browserPermission === "granted"
+                      ? "Diizinkan"
+                      : browserPermission === "denied"
+                      ? "Diblokir"
+                      : "Belum diminta"}
+                    .
+                  </p>
+                </div>
+                <Switch
+                  id="webpush-enabled"
+                  checked={webPushEnabled}
+                  onCheckedChange={setWebPushEnabled}
+                  aria-label="Aktifkan pengiriman Web Push"
+                />
+              </div>
+
+              {pushSupported && (
+                <div className="flex flex-wrap gap-2">
+                  {!isSubscribedLocally ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busyPush || !webhookStatus.vapidConfigured}
+                      onClick={handleSubscribeBrowserPush}
+                    >
+                      {busyPush ? "Memproses..." : "Aktifkan Notifikasi Browser"}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busyPush}
+                      onClick={handleUnsubscribeBrowserPush}
+                    >
+                      {busyPush ? "Memproses..." : "Nonaktifkan Perangkat Ini"}
+                    </Button>
+                  )}
+                  {!webhookStatus.vapidConfigured && (
+                    <span className="self-center text-xs text-[var(--status-amber-text)]">
+                      Isi VAPID key di .env terlebih dahulu.
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label htmlFor="webhook-enabled" className="text-sm font-semibold">
+                    Webhook Eksternal (Telegram / WhatsApp)
+                  </Label>
+                  <p className="text-xs text-[var(--muted)]">
+                    Kredensial dibaca dari variabel lingkungan (.env), tidak disimpan di browser.
+                  </p>
+                </div>
+                <Switch
+                  id="webhook-enabled"
+                  checked={webhookEnabled}
+                  onCheckedChange={setWebhookEnabled}
+                  aria-label="Aktifkan webhook eksternal"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Badge variant={webhookStatus.telegramConfigured ? "green" : "neutral"}>
+                  Telegram: {webhookStatus.telegramConfigured ? "Siap" : "Belum diisi di .env"}
+                </Badge>
+                <Badge variant={webhookStatus.whatsappConfigured ? "green" : "neutral"}>
+                  WhatsApp:{" "}
+                  {webhookStatus.whatsappConfigured
+                    ? `Siap (${webhookStatus.whatsappProvider})`
+                    : "Belum diisi di .env"}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5 pt-2 sm:flex-row sm:items-center">
+              <Button type="submit" variant="primary" disabled={saving}>
+                <CheckIcon width={16} height={16} />
+                <span>{saving ? "Menyimpan..." : "Simpan Pengaturan"}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={testingNotify}
+                onClick={handleTestNotification}
+              >
+                <BellIcon width={16} height={16} />
+                <span>{testingNotify ? "Mengirim uji..." : "Test Kirim Notifikasi"}</span>
+              </Button>
+            </div>
+
+            {testResults && (
+              <div className="rounded-md border border-[var(--border)] bg-[var(--inset)] p-4 space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Hasil Uji Pengiriman
+                </div>
+                <ul className="space-y-1.5 text-sm">
+                  {testResults.map((res, idx) => (
+                    <li
+                      key={`${res.channel}-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <span className="text-[var(--ink)]">{res.detail}</span>
+                      <Badge
+                        variant={
+                          res.status === "sent"
+                            ? "green"
+                            : res.status === "failed"
+                            ? "red"
+                            : "amber"
+                        }
+                      >
+                        {res.status === "sent"
+                          ? "Terkirim"
+                          : res.status === "failed"
+                          ? "Gagal"
+                          : "Dilewati"}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </form>
+
+      {/* Monev Schedules Manager */}
+      <Card id="jadwal-monev">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CalendarIcon width={18} height={18} />
+            Jadwal &amp; Tenggat Monev
+          </CardTitle>
+          <CardDescription>
+            Tambahkan tenggat mingguan atau bulanan untuk mengaktifkan countdown dan pengingat H-3, H-1, Hari-H.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="space-y-6">
+          <form
+            onSubmit={handleAddSchedule}
+            className="grid gap-3 rounded-md border border-[var(--border)] bg-[var(--inset)] p-4 md:grid-cols-12 md:items-end"
+          >
+            <div className="space-y-1.5 md:col-span-5">
+              <Label htmlFor="schedule-title">Judul Jadwal Monev</Label>
+              <Input
+                id="schedule-title"
+                required
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Contoh: Laporan Monev Bulan 1"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-3">
+              <Label htmlFor="schedule-frequency">Frekuensi</Label>
+              <Select
+                id="schedule-frequency"
+                value={newFrequency}
+                onChange={(e) =>
+                  setNewFrequency(e.target.value as "weekly" | "monthly" | "custom")
+                }
+              >
+                <option value="weekly">Mingguan</option>
+                <option value="monthly">Bulanan</option>
+                <option value="custom">Kustom</option>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="schedule-date">Tenggat</Label>
+              <Input
+                id="schedule-date"
+                type="date"
+                required
+                value={newDueDate}
+                onChange={(e) => setNewDueDate(e.target.value)}
+                className="font-mono-num"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={addingSchedule}
+                className="w-full"
+              >
+                <PlusIcon width={16} height={16} />
+                <span>{addingSchedule ? "Menambah..." : "Tambah"}</span>
+              </Button>
+            </div>
+          </form>
+
+          {schedules.length === 0 ? (
+            <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-4 text-sm text-[var(--muted)]">
+              Belum ada jadwal Monev tersimpan. Isi formulir di atas untuk menambahkan jadwal pertama.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {schedules.map((item) => {
+                const isBusy = busyScheduleId === item.id;
+                return (
+                  <li
+                    key={item.id}
+                    className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            "text-sm font-semibold text-[var(--ink)]",
+                            item.isCompleted && "line-through text-[var(--muted)]"
+                          )}
+                        >
+                          {item.title}
+                        </span>
+                        <Badge variant={item.isCompleted ? "green" : "amber"}>
+                          {item.isCompleted ? "Selesai" : "Aktif"}
+                        </Badge>
+                        <span className="text-xs font-medium text-[var(--muted)]">
+                          {frequencyLabel(item.frequency)}
+                        </span>
+                      </div>
+                      <div className="font-mono-num text-xs text-[var(--muted)]">
+                        Tenggat: {item.formattedDueDate} ({item.dueDate})
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => handleToggleSchedule(item)}
+                      >
+                        <CheckIcon width={14} height={14} />
+                        <span>{item.isCompleted ? "Buka Lagi" : "Tandai Selesai"}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="icon"
+                        disabled={isBusy}
+                        aria-label={`Hapus jadwal ${item.title}`}
+                        onClick={() => handleDeleteSchedule(item)}
+                      >
+                        <TrashIcon width={16} height={16} />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

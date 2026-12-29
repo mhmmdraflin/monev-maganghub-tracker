@@ -1,0 +1,114 @@
+# monev-maganghub-tracker
+
+Aplikasi web ringan untuk memantau status kepatuhan logbook harian dan mengirim pengingat tenggat Monev Maganghub.
+
+Aplikasi ini bersifat **read-only tracking dan pengingat**. Di dalamnya tidak ada formulir pengisian logbook atau unggah laporan. Pengisian tetap dilakukan langsung di portal resmi Monev Maganghub melalui tombol tautan cepat (**Isi di Portal Monev**), lalu pengguna kembali untuk menandai atau menyinkronkan statusnya.
+
+## Fitur Utama
+
+- **Dashboard Status Hari Ini:** Indikator kontras untuk status *Belum Diisi* (kuning/merah) dan *Sudah Diisi* (hijau), lengkap dengan tombol tautan langsung ke portal resmi dan tombol update cepat.
+- **Countdown Monev:** Hitung mundur menuju jadwal Monev aktif berikutnya (mingguan/bulanan/kustom) dengan penanda urgensi H-3, H-1, dan Hari-H.
+- **Kalender Kepatuhan 7 / 30 Hari:** Riwayat tanggal dengan kode warna + ikon + label aksesibilitas. Klik tanggal untuk menandai atau membatalkan status.
+- **Mode Tracking Fleksibel:** Default mode manual, dilengkapi modul terpisah `src/services/monevSync.ts` (read-only) dengan *mock mode* dan kerangka fetch API eksternal.
+- **Notifikasi & Pengingat Otomatis (WITA / `Asia/Makassar`):**
+  - Pengingat harian pada jam pilihan (default `16:00 WITA`), hanya terkirim jika logbook hari ini masih *Belum Diisi*.
+  - Pengingat tenggat Monev otomatis pada **H-3**, **H-1**, dan **Hari-H**.
+  - Kanal **Web Push Notification** di browser dengan tombol aksi membuka URL Portal Monev.
+  - Integrasi opsional webhook **Telegram Bot** dan **WhatsApp API** (Fonnte atau Wablas) via variabel `.env`.
+- **Halaman Pengaturan:** Ubah URL portal, jam pengingat, jadwal Monev, mode tracking, aktifkan/nonaktifkan notifikasi, dan jalankan **Test Kirim Notifikasi**.
+
+## Struktur Folder
+
+```text
+prisma/
+  schema.prisma         # Skema SQLite (AppSettings, DailyLogStatus, MonevSchedule, PushSubscription, NotificationLog)
+  seed.ts               # Seed awal AppSettings (tanpa data logbook palsu)
+public/
+  sw.js                 # Service worker Web Push dengan tombol buka portal
+scripts/
+  generate-vapid.ts     # Generator pasangan kunci VAPID Web Push
+  scheduler.ts          # Runner node-cron mandiri (opsional)
+  verify-core.ts        # Self-check logika waktu WITA, sync service, dan scheduler
+src/
+  instrumentation.ts    # Auto-start node-cron saat server Next.js lokal berjalan
+  services/
+    monevSync.ts        # Layanan integrasi read-only (manual / mock / API)
+  lib/
+    prisma.ts           # Singleton Prisma client
+    time.ts             # Utilitas tanggal & jam zona waktu Asia/Makassar (WITA)
+    notifications.ts    # Pengirim Web Push, Telegram, dan WhatsApp (Fonnte/Wablas)
+    scheduler.ts        # Evaluasi aturan pengingat harian & H-3/H-1/Hari-H
+  app/
+    page.tsx            # Dashboard tracking ringkas
+    settings/page.tsx   # Pengaturan portal, jadwal, dan notifikasi
+    api/                # API routes (dashboard, tracking, sync, schedules, settings, push, notifications, cron)
+  components/           # Komponen UI responsif dan aksesibel (Light & Dark mode)
+```
+
+## Prasyarat
+
+- Node.js 20 atau lebih baru
+- npm
+
+## Cara Menjalankan Secara Lokal
+
+1. **Pasang dependensi:**
+   ```bash
+   npm install
+   ```
+
+2. **Salin konfigurasi environment:**
+   ```bash
+   cp .env.example .env
+   ```
+
+3. **Generate kunci VAPID untuk Web Push (opsional tapi disarankan):**
+   ```bash
+   npm run vapid:generate
+   ```
+   Salin nilai `NEXT_PUBLIC_VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY` ke dalam file `.env`.
+
+4. **Siapkan database SQLite:**
+   ```bash
+   npx prisma db push
+   npx prisma generate
+   npm run db:seed
+   ```
+
+5. **Jalankan aplikasi:**
+   ```bash
+   npm run dev
+   ```
+   Buka `http://localhost:3000`.
+
+## Menjalankan Scheduler Pengingat
+
+### 1. Otomatis bersama server Next.js lokal (default)
+Saat `ENABLE_LOCAL_CRON="true"` di `.env` dan bukan di lingkungan Vercel, `src/instrumentation.ts` otomatis menjalankan `node-cron` setiap menit dengan zona waktu `Asia/Makassar` (WITA).
+
+### 2. Scheduler mandiri (terpisah dari server web)
+Atur `ENABLE_LOCAL_CRON="false"` di `.env`, lalu jalankan:
+```bash
+npm run scheduler
+```
+
+### 3. Deploy di Vercel (Vercel Cron)
+File `vercel.json` sudah mengarah ke `/api/cron/reminders`. Isi variabel `CRON_SECRET` di Vercel agar endpoint hanya menerima panggilan berotorisasi (`Authorization: Bearer <CRON_SECRET>`).
+
+> Catatan: Untuk deployment serverless seperti Vercel, SQLite lokal (`file:./dev.db`) tidak persisten antar instance. Ganti datasource ke PostgreSQL/Turso jika menjalankan aplikasi di lingkungan serverless.
+
+## Mengaktifkan Webhook Eksternal (Opsional)
+
+Atur variabel berikut di `.env`, lalu aktifkan toggle **Webhook Eksternal** di halaman **Pengaturan**:
+
+- **Telegram Bot:** isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID`. Pesan akan menyertakan tombol inline **Buka Portal Monev Maganghub**.
+- **WhatsApp via Fonnte:** isi `WHATSAPP_PROVIDER="fonnte"`, `FONNTE_TOKEN`, dan `WHATSAPP_TARGET`.
+- **WhatsApp via Wablas:** isi `WHATSAPP_PROVIDER="wablas"`, `WABLAS_DOMAIN`, `WABLAS_TOKEN`, dan `WHATSAPP_TARGET`.
+
+## Verifikasi Logika Inti
+
+```bash
+npm run test:core
+```
+
+Skrip ini memverifikasi perhitungan zona waktu WITA (`diffCalendarDays`, `H-3/H-1/Hari-H`), mode `monevSync`, aturan pemicu scheduler, serta deduplikasi pengingat agar tidak terkirim ganda.

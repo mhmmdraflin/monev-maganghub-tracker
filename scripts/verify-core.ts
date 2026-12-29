@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { prisma } from "../src/lib/prisma";
+import { runReminderCheck } from "../src/lib/scheduler";
+import {
+  addDaysToDateKey,
+  diffCalendarDays,
+  getDateKeyInTz,
+  getRecentDateKeys,
+  getTimeHHMMInTz,
+  isValidDateKey,
+  isValidTimeHHMM,
+} from "../src/lib/time";
+import { syncFromMonevPortal } from "../src/services/monevSync";
+
+async function main() {
+  console.log("Running core verification...");
+
+  // 1. Timezone & calendar helpers
+  assert.equal(isValidDateKey("2026-12-29"), true);
+  assert.equal(isValidDateKey("2026-02-30"), false);
+  assert.equal(isValidTimeHHMM("16:00"), true);
+  assert.equal(isValidTimeHHMM("25:99"), false);
+
+  // 2026-12-29T08:30:00Z == 2026-12-29 16:30 WITA (UTC+8)
+  const sampleUtc = new Date("2026-12-29T08:30:00.000Z");
+  assert.equal(getDateKeyInTz(sampleUtc, "Asia/Makassar"), "2026-12-29");
+  assert.equal(getTimeHHMMInTz(sampleUtc, "Asia/Makassar"), "16:30");
+
+  assert.equal(diffCalendarDays("2026-12-29", "2026-12-29"), 0);
+  assert.equal(diffCalendarDays("2026-12-29", "2026-12-30"), 1);
+  assert.equal(diffCalendarDays("2026-12-29", "2027-01-01"), 3);
+  assert.equal(diffCalendarDays("2026-12-29", "2026-12-28"), -1);
+
+  const recent7 = getRecentDateKeys("2026-12-29", 7);
+  assert.equal(recent7.length, 7);
+  assert.equal(recent7[0], "2026-12-23");
+  assert.equal(recent7[6], "2026-12-29");
+
+  // 2. Sync service (manual & mock)
+  const manualRes = await syncFromMonevPortal("manual");
+  assert.equal(manualRes.ok, true);
+  assert.equal(manualRes.updatedDates.length, 0);
+
+  const testToday = "2026-12-29";
+  const createdScheduleIds: string[] = [];
+  const createdDedupKeys: string[] = [];
+
+  try {
+    // Prepare clean test state for scheduler
+    const backupSettings = await prisma.appSettings.findUnique({ where: { id: 1 } });
+    const backupToday = await prisma.dailyLogStatus.findUnique({ where: { dateKey: testToday } });
+
+    await prisma.appSettings.upsert({
+      where: { id: 1 },
+      update: {
+        timezone: "Asia/Makassar",
+        dailyReminderTime: "16:00",
+        dailyReminderEnabled: true,
+        monevReminderEnabled: true,
+        webPushEnabled: false,
+        webhookEnabled: false,
+      },
+      create: {
+        id: 1,
+        timezone: "Asia/Makassar",
+        dailyReminderTime: "16:00",
+        dailyReminderEnabled: true,
+        monevReminderEnabled: true,
+        webPushEnabled: false,
+        webhookEnabled: false,
+      },
+    });
+    await prisma.dailyLogStatus.deleteMany({ where: { dateKey: testToday } });
+
+    const sH3 = await prisma.monevSchedule.create({
+      data: { title: "TEST H-3", frequency: "monthly", dueDate: addDaysToDateKey(testToday, 3) },
+    });
+    const sH1 = await prisma.monevSchedule.create({
+      data: { title: "TEST H-1", frequency: "weekly", dueDate: addDaysToDateKey(testToday, 1) },
+    });
+    const sH0 = await prisma.monevSchedule.create({
+      data: { title: "TEST H-0", frequency: "custom", dueDate: testToday },
+    });
+    createdScheduleIds.push(sH3.id, sH1.id, sH0.id);
+    createdDedupKeys.push(
+      `daily:${testToday}`,
+      `monev:${sH3.id}:h3`,
+      `monev:${sH1.id}:h1`,
+      `monev:${sH0.id}:h0`
+    );
+
+    // First run at 16:30 WITA should trigger daily + H-3 + H-1 + H-0 = 4 reminders
+    const first = await runReminderCheck(sampleUtc);
+    const typesFirst = new Set(first.details.map((d) => d.type));
+    assert.equal(typesFirst.has("daily_reminder"), true);
+    assert.equal(typesFirst.has("monev_h3"), true);
+    assert.equal(typesFirst.has("monev_h1"), true);
+    assert.equal(typesFirst.has("monev_h0"), true);
+    assert.equal(first.triggeredCount, 4);
+
+    // Second run must deduplicate (0 newly triggered)
+    const second = await runReminderCheck(sampleUtc);
+    assert.equal(second.triggeredCount, 0);
+
+    // Before 16:00 WITA with no log should NOT trigger daily_reminder
+    await prisma.notificationLog.deleteMany({ where: { dedupKey: `daily:${testToday}` } });
+    const earlyRun = await runReminderCheck(new Date("2026-12-29T07:00:00.000Z")); // 15:00 WITA
+    assert.equal(
+      earlyRun.details.some((d) => d.type === "daily_reminder"),
+      false
+    );
+
+    // Test mock sync updates today to filled
+    const mockRes = await syncFromMonevPortal("sync_mock");
+    assert.equal(mockRes.ok, true);
+    assert.ok(mockRes.message.includes("[MOCK]"));
+
+    // Restore DB state after test
+    if (backupToday) {
+      await prisma.dailyLogStatus.upsert({
+        where: { dateKey: testToday },
+        update: {
+          status: backupToday.status,
+          source: backupToday.source,
+          markedAt: backupToday.markedAt,
+        },
+        create: {
+          dateKey: backupToday.dateKey,
+          status: backupToday.status,
+          source: backupToday.source,
+          markedAt: backupToday.markedAt,
+        },
+      });
+    } else {
+      await prisma.dailyLogStatus.deleteMany({ where: { dateKey: testToday } });
+    }
+
+    if (backupSettings) {
+      await prisma.appSettings.update({
+        where: { id: 1 },
+        data: {
+          portalUrl: backupSettings.portalUrl,
+          timezone: backupSettings.timezone,
+          dailyReminderTime: backupSettings.dailyReminderTime,
+          dailyReminderEnabled: backupSettings.dailyReminderEnabled,
+          monevReminderEnabled: backupSettings.monevReminderEnabled,
+          webPushEnabled: backupSettings.webPushEnabled,
+          webhookEnabled: backupSettings.webhookEnabled,
+          trackingMode: backupSettings.trackingMode,
+          lastSyncAt: backupSettings.lastSyncAt,
+        },
+      });
+    }
+  } finally {
+    await prisma.monevSchedule.deleteMany({ where: { id: { in: createdScheduleIds } } });
+    await prisma.notificationLog.deleteMany({ where: { dedupKey: { in: createdDedupKeys } } });
+    await prisma.$disconnect();
+  }
+
+  console.log("All core checks PASSED.");
+}
+
+main().catch((error) => {
+  console.error("Core verification FAILED:", error);
+  process.exit(1);
+});

@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model AppSettings {
+  id                   Int       @id @default(1)
+  portalUrl            String    @default("https://maganghub.kemnaker.go.id")
+  timezone             String    @default("Asia/Makassar")
+  dailyReminderTime    String    @default("16:00")
+  dailyReminderEnabled Boolean   @default(true)
+  monevReminderEnabled Boolean   @default(true)
+  webPushEnabled       Boolean   @default(true)
+  webhookEnabled       Boolean   @default(false)
+  trackingMode         String    @default("manual")
+  lastSyncAt           DateTime?
+  updatedAt            DateTime  @updatedAt
+}
+
+model DailyLogStatus {
+  id        String    @id @default(cuid())
+  dateKey   String    @unique
+  status    String    @default("pending")
+  source    String    @default("manual")
+  markedAt  DateTime?
+  updatedAt DateTime  @updatedAt
+
+  @@index([dateKey])
+}
+
+model MonevSchedule {
+  id          String    @id @default(cuid())
+  title       String
+  frequency   String    @default("monthly")
+  dueDate     String
+  isCompleted Boolean   @default(false)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([dueDate, isCompleted])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+}
+
+model NotificationLog {
+  id          String   @id @default(cuid())
+  dedupKey    String?  @unique
+  type        String
+  channel     String
+  title       String
+  message     String
+  status      String
+  errorDetail String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
