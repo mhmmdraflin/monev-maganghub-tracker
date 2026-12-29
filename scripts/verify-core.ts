@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { getDayScheduleInfo, getPeriodDateKeys, parseWfhDays } from "../src/lib/holidays";
 import {
   maskSecret,
+  normalizeOpenwaApiBase,
+  normalizeOpenwaChatId,
   normalizeWhatsappPhone,
   resolveEffectiveWhatsappConfig,
 } from "../src/lib/notifications";
@@ -95,6 +97,26 @@ async function main() {
   });
   assert.equal(waCallmebot.configured, true);
   assert.equal(waCallmebot.provider, "callmebot");
+
+  // 1d. OpenWA URL & chatId helpers + config resolution
+  assert.equal(normalizeOpenwaApiBase("http://localhost:2785/"), "http://localhost:2785");
+  assert.equal(normalizeOpenwaApiBase("http://localhost:2785/api/"), "http://localhost:2785");
+  assert.equal(normalizeOpenwaChatId("0812-3456-7890"), "6281234567890@c.us");
+  assert.equal(normalizeOpenwaChatId("120363012345@g.us"), "120363012345@g.us");
+  assert.equal(normalizeOpenwaChatId("555000111@lid"), "555000111@lid");
+  assert.equal(normalizeOpenwaChatId("bad"), "");
+
+  const waOpenwa = resolveEffectiveWhatsappConfig({
+    whatsappProvider: "openwa",
+    whatsappTarget: "081234567890",
+    whatsappApiKey: "owa_secret_1234",
+    whatsappOpenwaUrl: "http://localhost:2785/api",
+    whatsappOpenwaSessionId: "my-bot",
+  });
+  assert.equal(waOpenwa.configured, true);
+  assert.equal(waOpenwa.provider, "openwa");
+  assert.equal(waOpenwa.openwaUrl, "http://localhost:2785");
+  assert.equal(waOpenwa.target, "6281234567890@c.us");
 
   // 2. Sync service (manual & mock)
   const manualRes = await syncFromMonevPortal("manual");

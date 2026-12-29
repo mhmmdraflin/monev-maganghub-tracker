@@ -4,6 +4,8 @@ import { getAllHolidaysList, parseWfhDays, serializeWfhDays } from "@/lib/holida
 import {
   getWebhookConfigStatus,
   maskSecret,
+  normalizeOpenwaApiBase,
+  normalizeOpenwaChatId,
   normalizeWhatsappPhone,
   resolveEffectiveWhatsappConfig,
 } from "@/lib/notifications";
@@ -13,7 +15,7 @@ import { isValidDateKey, isValidTimeHHMM } from "@/lib/time";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_MODES = new Set(["manual", "sync_mock", "sync_api"]);
-const ALLOWED_WA_PROVIDERS = new Set(["", "fonnte", "wablas", "callmebot"]);
+const ALLOWED_WA_PROVIDERS = new Set(["", "openwa", "fonnte", "wablas", "callmebot"]);
 
 function isSafeHttpUrl(raw: string): boolean {
   try {
@@ -52,6 +54,8 @@ export async function GET() {
         provider: settings.whatsappProvider || "",
         target: settings.whatsappTarget || "",
         wablasDomain: settings.whatsappWablasDomain || "",
+        openwaUrl: settings.whatsappOpenwaUrl || "http://localhost:2785",
+        openwaSessionId: settings.whatsappOpenwaSessionId || "",
         hasApiKey: Boolean(settings.whatsappApiKey),
         apiKeyPreview: maskSecret(settings.whatsappApiKey),
         effectiveProvider: effectiveWa.provider,
@@ -86,8 +90,11 @@ export async function PATCH(request: NextRequest) {
       whatsappApiKey: string;
       clearWhatsappApiKey: boolean;
       whatsappWablasDomain: string;
+      whatsappOpenwaUrl: string;
+      whatsappOpenwaSessionId: string;
     }>;
 
+    const current = await ensureAppSettings();
     const data: Record<string, string | boolean> = {};
 
     if (typeof body.portalUrl === "string") {
@@ -141,21 +148,35 @@ export async function PATCH(request: NextRequest) {
       data.periodStartDate = trimmed;
     }
 
+    let nextProvider = current.whatsappProvider;
     if (typeof body.whatsappProvider === "string") {
       const normalized = body.whatsappProvider.trim().toLowerCase();
       if (!ALLOWED_WA_PROVIDERS.has(normalized)) {
         return NextResponse.json(
-          { error: "Layanan WhatsApp tidak valid (fonnte, callmebot, atau wablas)." },
+          { error: "Layanan WhatsApp tidak valid (openwa, fonnte, callmebot, atau wablas)." },
           { status: 400 }
         );
       }
       data.whatsappProvider = normalized;
+      nextProvider = normalized;
     }
 
     if (typeof body.whatsappTarget === "string") {
       const raw = body.whatsappTarget.trim();
       if (raw === "") {
         data.whatsappTarget = "";
+      } else if (nextProvider === "openwa") {
+        const chatId = normalizeOpenwaChatId(raw);
+        if (!chatId) {
+          return NextResponse.json(
+            {
+              error:
+                "Nomor atau Chat ID OpenWA tidak valid. Gunakan 0812xxxx, 62812xxxx@c.us, atau ...@g.us.",
+            },
+            { status: 400 }
+          );
+        }
+        data.whatsappTarget = chatId;
       } else {
         const normalizedPhone = normalizeWhatsappPhone(raw);
         if (!normalizedPhone) {
@@ -185,6 +206,24 @@ export async function PATCH(request: NextRequest) {
       data.whatsappWablasDomain = raw;
     }
 
+    if (typeof body.whatsappOpenwaUrl === "string") {
+      const raw = body.whatsappOpenwaUrl.trim();
+      if (raw === "") {
+        data.whatsappOpenwaUrl = "http://localhost:2785";
+      } else if (!isSafeHttpUrl(raw)) {
+        return NextResponse.json(
+          { error: "URL server OpenWA wajib diawali http:// atau https://." },
+          { status: 400 }
+        );
+      } else {
+        data.whatsappOpenwaUrl = normalizeOpenwaApiBase(raw);
+      }
+    }
+
+    if (typeof body.whatsappOpenwaSessionId === "string") {
+      data.whatsappOpenwaSessionId = body.whatsappOpenwaSessionId.trim();
+    }
+
     if (typeof body.dailyReminderEnabled === "boolean") {
       data.dailyReminderEnabled = body.dailyReminderEnabled;
     }
@@ -198,7 +237,6 @@ export async function PATCH(request: NextRequest) {
       data.webhookEnabled = body.webhookEnabled;
     }
 
-    await ensureAppSettings();
     const updated = await prisma.appSettings.update({
       where: { id: 1 },
       data,
@@ -226,6 +264,8 @@ export async function PATCH(request: NextRequest) {
         provider: updated.whatsappProvider || "",
         target: updated.whatsappTarget || "",
         wablasDomain: updated.whatsappWablasDomain || "",
+        openwaUrl: updated.whatsappOpenwaUrl || "http://localhost:2785",
+        openwaSessionId: updated.whatsappOpenwaSessionId || "",
         hasApiKey: Boolean(updated.whatsappApiKey),
         apiKeyPreview: maskSecret(updated.whatsappApiKey),
         effectiveProvider: effectiveWa.provider,

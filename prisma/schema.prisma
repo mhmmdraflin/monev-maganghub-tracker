@@ -22,9 +22,11 @@ model AppSettings {
   periodStartDate      String    @default("2026-12-14")
   whatsappProvider     String    @default("")
   whatsappTarget       String    @default("")
-  whatsappApiKey       String    @default("")
-  whatsappWablasDomain String    @default("")
-  lastSyncAt           DateTime?
+  whatsappApiKey          String    @default("")
+  whatsappWablasDomain    String    @default("")
+  whatsappOpenwaUrl       String    @default("http://localhost:2785")
+  whatsappOpenwaSessionId String    @default("")
+  lastSyncAt              DateTime?
   updatedAt            DateTime  @updatedAt
 }
 

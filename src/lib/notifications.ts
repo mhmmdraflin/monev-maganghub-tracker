@@ -3,13 +3,15 @@ import webPush from "web-push";
 import { prisma } from "@/lib/prisma";
 
 export type NotificationType = "daily_reminder" | "monev_h3" | "monev_h1" | "monev_h0" | "test";
-export type WhatsappProvider = "fonnte" | "wablas" | "callmebot";
+export type WhatsappProvider = "openwa" | "fonnte" | "wablas" | "callmebot";
 
 export interface ResolvedWhatsappConfig {
   provider: WhatsappProvider | null;
   target: string;
   apiKey: string;
   wablasDomain: string;
+  openwaUrl: string;
+  openwaSessionId: string;
   configured: boolean;
   source: "database" | "env" | "none";
 }
@@ -28,7 +30,8 @@ export interface ChannelDispatchResult {
   detail: string;
 }
 
-const VALID_WA_PROVIDERS = new Set<WhatsappProvider>(["fonnte", "wablas", "callmebot"]);
+const VALID_WA_PROVIDERS = new Set<WhatsappProvider>(["openwa", "fonnte", "wablas", "callmebot"]);
+const OPENWA_CHAT_ID_REGEX = /^[\w.-]+@(c\.us|g\.us|lid)$/i;
 
 export function normalizeWhatsappPhone(raw: string): string {
   const digits = raw.replace(/[^\d]/g, "");
@@ -38,6 +41,20 @@ export function normalizeWhatsappPhone(raw: string): string {
   return normalized;
 }
 
+export function normalizeOpenwaApiBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return "http://localhost:2785";
+  return trimmed.replace(/\/api$/i, "");
+}
+
+export function normalizeOpenwaChatId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (OPENWA_CHAT_ID_REGEX.test(trimmed)) return trimmed;
+  const phone = normalizeWhatsappPhone(trimmed);
+  return phone ? `${phone}@c.us` : "";
+}
+
 export function maskSecret(secret: string): string | null {
   const trimmed = secret.trim();
   if (!trimmed) return null;
@@ -45,22 +62,36 @@ export function maskSecret(secret: string): string | null {
   return `****${trimmed.slice(-4)}`;
 }
 
-export function resolveEffectiveWhatsappConfig(
-  settings?: Partial<
-    Pick<
-      AppSettings,
-      "whatsappProvider" | "whatsappTarget" | "whatsappApiKey" | "whatsappWablasDomain"
-    >
+type WhatsappSettingsSubset = Partial<
+  Pick<
+    AppSettings,
+    | "whatsappProvider"
+    | "whatsappTarget"
+    | "whatsappApiKey"
+    | "whatsappWablasDomain"
+    | "whatsappOpenwaUrl"
+    | "whatsappOpenwaSessionId"
   >
+>;
+
+export function resolveEffectiveWhatsappConfig(
+  settings?: WhatsappSettingsSubset
 ): ResolvedWhatsappConfig {
   const dbProviderRaw = settings?.whatsappProvider?.trim().toLowerCase() ?? "";
   if (VALID_WA_PROVIDERS.has(dbProviderRaw as WhatsappProvider)) {
     const provider = dbProviderRaw as WhatsappProvider;
-    const target = normalizeWhatsappPhone(settings?.whatsappTarget ?? "");
+    const rawTarget = settings?.whatsappTarget?.trim() ?? "";
+    const target =
+      provider === "openwa" ? normalizeOpenwaChatId(rawTarget) : normalizeWhatsappPhone(rawTarget);
     const apiKey = settings?.whatsappApiKey?.trim() ?? "";
     const wablasDomain = settings?.whatsappWablasDomain?.trim().replace(/\/+$/, "") ?? "";
+    const openwaUrl = normalizeOpenwaApiBase(settings?.whatsappOpenwaUrl ?? "http://localhost:2785");
+    const openwaSessionId = settings?.whatsappOpenwaSessionId?.trim() ?? "";
+
     const configured =
-      provider === "wablas"
+      provider === "openwa"
+        ? Boolean(openwaUrl && openwaSessionId && apiKey && target)
+        : provider === "wablas"
         ? Boolean(target && apiKey && wablasDomain)
         : Boolean(target && apiKey);
 
@@ -69,6 +100,8 @@ export function resolveEffectiveWhatsappConfig(
       target,
       apiKey,
       wablasDomain,
+      openwaUrl,
+      openwaSessionId,
       configured,
       source: "database",
     };
@@ -77,16 +110,25 @@ export function resolveEffectiveWhatsappConfig(
   const envProviderRaw = process.env.WHATSAPP_PROVIDER?.trim().toLowerCase() ?? "";
   if (VALID_WA_PROVIDERS.has(envProviderRaw as WhatsappProvider)) {
     const provider = envProviderRaw as WhatsappProvider;
-    const target = normalizeWhatsappPhone(process.env.WHATSAPP_TARGET ?? "");
+    const rawTarget = process.env.WHATSAPP_TARGET?.trim() ?? "";
+    const target =
+      provider === "openwa" ? normalizeOpenwaChatId(rawTarget) : normalizeWhatsappPhone(rawTarget);
     const wablasDomain = process.env.WABLAS_DOMAIN?.trim().replace(/\/+$/, "") ?? "";
+    const openwaUrl = normalizeOpenwaApiBase(process.env.OPENWA_BASE_URL ?? "http://localhost:2785");
+    const openwaSessionId = process.env.OPENWA_SESSION_ID?.trim() ?? "";
     const apiKey =
-      provider === "fonnte"
+      provider === "openwa"
+        ? process.env.OPENWA_API_KEY?.trim() ?? ""
+        : provider === "fonnte"
         ? process.env.FONNTE_TOKEN?.trim() ?? ""
         : provider === "wablas"
         ? process.env.WABLAS_TOKEN?.trim() ?? ""
         : process.env.CALLMEBOT_API_KEY?.trim() ?? "";
+
     const configured =
-      provider === "wablas"
+      provider === "openwa"
+        ? Boolean(openwaUrl && openwaSessionId && apiKey && target)
+        : provider === "wablas"
         ? Boolean(target && apiKey && wablasDomain)
         : Boolean(target && apiKey);
 
@@ -95,6 +137,8 @@ export function resolveEffectiveWhatsappConfig(
       target,
       apiKey,
       wablasDomain,
+      openwaUrl,
+      openwaSessionId,
       configured,
       source: "env",
     };
@@ -105,19 +149,14 @@ export function resolveEffectiveWhatsappConfig(
     target: "",
     apiKey: "",
     wablasDomain: "",
+    openwaUrl: "http://localhost:2785",
+    openwaSessionId: "",
     configured: false,
     source: "none",
   };
 }
 
-export function getWebhookConfigStatus(
-  settings?: Partial<
-    Pick<
-      AppSettings,
-      "whatsappProvider" | "whatsappTarget" | "whatsappApiKey" | "whatsappWablasDomain"
-    >
-  >
-): WebhookConfigStatus {
+export function getWebhookConfigStatus(settings?: WhatsappSettingsSubset): WebhookConfigStatus {
   const telegramConfigured = Boolean(
     process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim()
   );
@@ -134,6 +173,72 @@ export function getWebhookConfigStatus(
     whatsappSource: wa.source,
     vapidConfigured,
   };
+}
+
+export async function checkOpenwaSessionStatus(
+  settings: WhatsappSettingsSubset
+): Promise<{ ok: boolean; sessionStatus: string | null; detail: string }> {
+  const openwaUrl = normalizeOpenwaApiBase(
+    settings.whatsappOpenwaUrl || process.env.OPENWA_BASE_URL || "http://localhost:2785"
+  );
+  const sessionId =
+    settings.whatsappOpenwaSessionId?.trim() || process.env.OPENWA_SESSION_ID?.trim() || "";
+  const apiKey = settings.whatsappApiKey?.trim() || process.env.OPENWA_API_KEY?.trim() || "";
+
+  if (!sessionId || !apiKey) {
+    return {
+      ok: false,
+      sessionStatus: null,
+      detail: "Session ID dan API Key OpenWA wajib diisi dan disimpan terlebih dahulu.",
+    };
+  }
+
+  const endpoint = `${openwaUrl}/api/sessions/${encodeURIComponent(sessionId)}`;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch(endpoint, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "X-API-Key": apiKey,
+      },
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timeout);
+
+    const rawText = await response.text();
+    let parsed: { status?: string; state?: string; message?: string } | null = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+
+    if (!response.ok) {
+      const reason = parsed?.message || rawText.slice(0, 140) || "Periksa API Key atau Session ID";
+      return {
+        ok: false,
+        sessionStatus: null,
+        detail: `OpenWA merespons HTTP ${response.status}: ${reason}`,
+      };
+    }
+
+    const sessionStatus = parsed?.status || parsed?.state || "terhubung";
+    return {
+      ok: true,
+      sessionStatus,
+      detail: `Koneksi OpenWA aktif. Status sesi "${sessionId}": ${sessionStatus}.`,
+    };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Tidak dapat menjangkau server OpenWA";
+    return {
+      ok: false,
+      sessionStatus: null,
+      detail: `Gagal menghubungi OpenWA di ${openwaUrl}: ${detail}`,
+    };
+  }
 }
 
 function configureWebPush(): boolean {
@@ -189,11 +294,47 @@ async function dispatchWhatsapp(params: {
     return {
       status: "failed",
       detail:
-        "Konfigurasi WhatsApp belum lengkap. Pilih layanan, nomor tujuan, dan token/API key di Pengaturan.",
+        "Konfigurasi WhatsApp belum lengkap. Pilih layanan, nomor/chat ID tujuan, dan token/API key di Pengaturan.",
     };
   }
 
   try {
+    if (wa.provider === "openwa") {
+      const endpoint = `${wa.openwaUrl}/api/sessions/${encodeURIComponent(
+        wa.openwaSessionId
+      )}/messages/send-text`;
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": wa.apiKey,
+        },
+        body: JSON.stringify({
+          chatId: wa.target,
+          text: fullText,
+        }),
+      });
+      const rawText = await response.text();
+      let parsed: { message?: string; error?: string } | null = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok) {
+        const reason = parsed?.message || parsed?.error || rawText.slice(0, 140);
+        return {
+          status: "failed",
+          detail: `OpenWA gagal (${response.status}): ${reason}`,
+        };
+      }
+      return {
+        status: "sent",
+        detail: `Pesan WhatsApp terkirim via OpenWA (sesi ${wa.openwaSessionId}) ke ${wa.target}.`,
+      };
+    }
+
     if (wa.provider === "fonnte") {
       const form = new URLSearchParams({
         target: wa.target,
@@ -310,10 +451,7 @@ export async function sendNotificationAllChannels(params: {
   if (dedupKey) {
     const existing = await prisma.notificationLog.findFirst({
       where: {
-        OR: [
-          { dedupKey },
-          { dedupKey: { startsWith: `${dedupKey}:` } },
-        ],
+        OR: [{ dedupKey }, { dedupKey: { startsWith: `${dedupKey}:` } }],
       },
       select: { id: true },
     });
@@ -483,7 +621,7 @@ export async function sendNotificationAllChannels(params: {
     }
   }
 
-  // 3. WhatsApp API (Fonnte, Wablas, or CallMeBot) via Settings UI or .env
+  // 3. WhatsApp API (OpenWA, Fonnte, Wablas, or CallMeBot) via Settings UI or .env
   if (settings.webhookEnabled && waConfig.configured) {
     const waOutcome = await dispatchWhatsapp({
       wa: waConfig,

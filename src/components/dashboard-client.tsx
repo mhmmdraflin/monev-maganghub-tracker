@@ -106,7 +106,7 @@ interface DashboardData {
   pushSubscriptionCount: number;
   webhookStatus: {
     telegramConfigured: boolean;
-    whatsappProvider: "fonnte" | "wablas" | "callmebot" | null;
+    whatsappProvider: "openwa" | "fonnte" | "wablas" | "callmebot" | null;
     whatsappConfigured: boolean;
     whatsappSource?: "database" | "env" | "none";
     vapidConfigured: boolean;
@@ -166,7 +166,10 @@ function notificationTypeLabel(type: string): string {
   }
 }
 
-function whatsappProviderName(provider: "fonnte" | "wablas" | "callmebot" | null): string {
+function whatsappProviderName(
+  provider: "openwa" | "fonnte" | "wablas" | "callmebot" | null
+): string {
+  if (provider === "openwa") return "OpenWA";
   if (provider === "fonnte") return "Fonnte";
   if (provider === "wablas") return "Wablas";
   if (provider === "callmebot") return "CallMeBot";

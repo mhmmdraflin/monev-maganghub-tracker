@@ -31,12 +31,14 @@ interface HolidayEntry {
 }
 
 interface WhatsappConfigState {
-  provider: "" | "fonnte" | "wablas" | "callmebot";
+  provider: "" | "openwa" | "fonnte" | "wablas" | "callmebot";
   target: string;
   wablasDomain: string;
+  openwaUrl: string;
+  openwaSessionId: string;
   hasApiKey: boolean;
   apiKeyPreview: string | null;
-  effectiveProvider: "fonnte" | "wablas" | "callmebot" | null;
+  effectiveProvider: "openwa" | "fonnte" | "wablas" | "callmebot" | null;
   configured: boolean;
   source: "database" | "env" | "none";
 }
@@ -61,7 +63,7 @@ interface SettingsPayload {
   pushSubscriptionCount: number;
   webhookStatus: {
     telegramConfigured: boolean;
-    whatsappProvider: "fonnte" | "wablas" | "callmebot" | null;
+    whatsappProvider: "openwa" | "fonnte" | "wablas" | "callmebot" | null;
     whatsappConfigured: boolean;
     whatsappSource?: "database" | "env" | "none";
     vapidConfigured: boolean;
@@ -141,14 +143,17 @@ export function SettingsClient() {
   });
 
   // WhatsApp connection fields
-  const [waProvider, setWaProvider] = useState<"" | "fonnte" | "wablas" | "callmebot">("");
+  const [waProvider, setWaProvider] = useState<"" | "openwa" | "fonnte" | "wablas" | "callmebot">("");
   const [waTarget, setWaTarget] = useState("");
   const [waWablasDomain, setWaWablasDomain] = useState("");
+  const [waOpenwaUrl, setWaOpenwaUrl] = useState("http://localhost:2785");
+  const [waOpenwaSessionId, setWaOpenwaSessionId] = useState("");
   const [waApiKeyInput, setWaApiKeyInput] = useState("");
   const [waHasApiKey, setWaHasApiKey] = useState(false);
   const [waApiKeyPreview, setWaApiKeyPreview] = useState<string | null>(null);
   const [waConfigured, setWaConfigured] = useState(false);
   const [waSource, setWaSource] = useState<"database" | "env" | "none">("none");
+  const [checkingOpenwa, setCheckingOpenwa] = useState(false);
   const [testingWa, setTestingWa] = useState(false);
   const [waTestResult, setWaTestResult] = useState<TestResult | null>(null);
 
@@ -200,6 +205,8 @@ export function SettingsClient() {
       setWaProvider(settingsData.whatsappConfig?.provider ?? "");
       setWaTarget(settingsData.whatsappConfig?.target ?? "");
       setWaWablasDomain(settingsData.whatsappConfig?.wablasDomain ?? "");
+      setWaOpenwaUrl(settingsData.whatsappConfig?.openwaUrl ?? "http://localhost:2785");
+      setWaOpenwaSessionId(settingsData.whatsappConfig?.openwaSessionId ?? "");
       setWaHasApiKey(Boolean(settingsData.whatsappConfig?.hasApiKey));
       setWaApiKeyPreview(settingsData.whatsappConfig?.apiKeyPreview ?? null);
       setWaConfigured(Boolean(settingsData.whatsappConfig?.configured));
@@ -265,6 +272,8 @@ export function SettingsClient() {
           whatsappProvider: waProvider,
           whatsappTarget: waTarget,
           whatsappWablasDomain: waWablasDomain,
+          whatsappOpenwaUrl: waOpenwaUrl,
+          whatsappOpenwaSessionId: waOpenwaSessionId,
           whatsappApiKey: waApiKeyInput.trim() || undefined,
         }),
       });
@@ -305,6 +314,37 @@ export function SettingsClient() {
       });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleCheckOpenwaStatus() {
+    setCheckingOpenwa(true);
+    setWaTestResult(null);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/whatsapp/openwa/status", { cache: "no-store" });
+      const json = (await response.json()) as {
+        ok?: boolean;
+        sessionStatus?: string | null;
+        detail?: string;
+      };
+      const result: TestResult = {
+        channel: "whatsapp",
+        status: json.ok ? "sent" : "failed",
+        detail: json.detail || "Gagal memeriksa status OpenWA.",
+      };
+      setWaTestResult(result);
+      setStatusMessage({
+        tone: json.ok ? "green" : "red",
+        text: result.detail,
+      });
+    } catch {
+      setStatusMessage({
+        tone: "red",
+        text: "Tidak dapat terhubung ke endpoint pemeriksaan OpenWA.",
+      });
+    } finally {
+      setCheckingOpenwa(false);
     }
   }
 
@@ -804,11 +844,12 @@ export function SettingsClient() {
                   value={waProvider}
                   onChange={(e) =>
                     setWaProvider(
-                      e.target.value as "" | "fonnte" | "wablas" | "callmebot"
+                      e.target.value as "" | "openwa" | "fonnte" | "wablas" | "callmebot"
                     )
                   }
                 >
                   <option value="">Tidak digunakan</option>
+                  <option value="openwa">OpenWA (Self-Hosted Open Source, gratis)</option>
                   <option value="fonnte">Fonnte (Gateway WA Indonesia, scan QR)</option>
                   <option value="callmebot">CallMeBot (Gratis untuk WA pribadi, tanpa QR)</option>
                   <option value="wablas">Wablas (Gateway WA Bisnis)</option>
@@ -816,17 +857,52 @@ export function SettingsClient() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="wa-target">Nomor WhatsApp Tujuan</Label>
+                <Label htmlFor="wa-target">
+                  {waProvider === "openwa"
+                    ? "Nomor WA / Chat ID Tujuan"
+                    : "Nomor WhatsApp Tujuan"}
+                </Label>
                 <Input
                   id="wa-target"
-                  type="tel"
+                  type="text"
                   value={waTarget}
                   onChange={(e) => setWaTarget(e.target.value)}
-                  placeholder="081234567890 atau 6281234567890"
+                  placeholder={
+                    waProvider === "openwa"
+                      ? "081234567890 atau 6281234567890@c.us"
+                      : "081234567890 atau 6281234567890"
+                  }
                   className="font-mono-num"
                 />
               </div>
             </div>
+
+            {waProvider === "openwa" && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="wa-openwa-url">URL Server OpenWA</Label>
+                  <Input
+                    id="wa-openwa-url"
+                    type="url"
+                    value={waOpenwaUrl}
+                    onChange={(e) => setWaOpenwaUrl(e.target.value)}
+                    placeholder="http://localhost:2785"
+                    className="font-mono-num"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wa-openwa-session">Session ID OpenWA</Label>
+                  <Input
+                    id="wa-openwa-session"
+                    type="text"
+                    value={waOpenwaSessionId}
+                    onChange={(e) => setWaOpenwaSessionId(e.target.value)}
+                    placeholder="Contoh: my-bot"
+                    className="font-mono-num"
+                  />
+                </div>
+              </div>
+            )}
 
             {waProvider === "wablas" && (
               <div className="space-y-1.5">
@@ -846,7 +922,9 @@ export function SettingsClient() {
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor="wa-api-key">
-                      {waProvider === "callmebot"
+                      {waProvider === "openwa"
+                        ? "API Key OpenWA (X-API-Key)"
+                        : waProvider === "callmebot"
                         ? "API Key CallMeBot"
                         : waProvider === "fonnte"
                         ? "Token Device Fonnte"
@@ -883,8 +961,23 @@ export function SettingsClient() {
 
                 <div className="rounded-md border border-[var(--border)] bg-[var(--inset)] p-3.5 text-xs text-[var(--muted)] space-y-1.5">
                   <div className="font-semibold text-[var(--ink)]">
-                    Langkah cepat aktivasi {waProvider === "fonnte" ? "Fonnte" : waProvider === "callmebot" ? "CallMeBot" : "Wablas"}:
+                    Langkah cepat aktivasi{" "}
+                    {waProvider === "openwa"
+                      ? "OpenWA"
+                      : waProvider === "fonnte"
+                      ? "Fonnte"
+                      : waProvider === "callmebot"
+                      ? "CallMeBot"
+                      : "Wablas"}
+                    :
                   </div>
+                  {waProvider === "openwa" && (
+                    <ol className="list-decimal pl-4 space-y-1">
+                      <li>Jalankan server OpenWA (Docker atau lokal) di <code className="font-mono-num text-[var(--ink)]">http://localhost:2785</code>.</li>
+                      <li>Buka dashboard OpenWA, buat sesi (misalnya <code className="font-mono-num text-[var(--ink)]">my-bot</code>), lalu scan QR WhatsApp (disarankan nomor cadangan).</li>
+                      <li>Buat API key (boleh dibatasi khusus sesi dan nomor tujuan), tempel di kolom API Key, klik Simpan, lalu Cek Koneksi atau Test Kirim Pesan WA.</li>
+                    </ol>
+                  )}
                   {waProvider === "fonnte" && (
                     <ol className="list-decimal pl-4 space-y-1">
                       <li>Daftar di fonnte.com lalu hubungkan nomor WA Anda via scan QR.</li>
@@ -910,11 +1003,21 @@ export function SettingsClient() {
               </>
             )}
 
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center pt-1">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center pt-1">
               <Button type="submit" variant="primary" disabled={saving}>
                 <CheckIcon width={16} height={16} />
                 <span>{saving ? "Menyimpan..." : "Simpan Konfigurasi WA"}</span>
               </Button>
+              {waProvider === "openwa" && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={checkingOpenwa || !waOpenwaSessionId || !waHasApiKey}
+                  onClick={handleCheckOpenwaStatus}
+                >
+                  <span>{checkingOpenwa ? "Memeriksa..." : "Cek Koneksi OpenWA"}</span>
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="secondary"
