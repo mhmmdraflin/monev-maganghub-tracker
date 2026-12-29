@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildTestNotificationCopy } from "@/lib/message-templates";
 import { sendNotificationAllChannels } from "@/lib/notifications";
 import { ensureAppSettings } from "@/lib/scheduler";
 import { DEFAULT_TIMEZONE, formatDateTimeWita } from "@/lib/time";
@@ -17,11 +18,15 @@ export async function POST(request: NextRequest) {
 
     const settings = await ensureAppSettings();
     const nowLabel = formatDateTimeWita(new Date(), settings.timezone || DEFAULT_TIMEZONE);
+    const copy = buildTestNotificationCopy({
+      nowLabelWita: nowLabel,
+      dailyReminderTime: settings.dailyReminderTime,
+    });
 
     const outcome = await sendNotificationAllChannels({
       type: "test",
-      title: "Uji Notifikasi Monev Maganghub",
-      message: `Pengiriman uji coba berhasil dipicu pada ${nowLabel} WITA. Gunakan tautan di bawah untuk langsung membuka portal resmi Monev Maganghub.`,
+      title: copy.title,
+      message: copy.message,
       portalUrl: settings.portalUrl,
       settings,
       onlyChannel: channel,

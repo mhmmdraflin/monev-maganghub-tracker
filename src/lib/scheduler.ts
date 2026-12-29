@@ -2,6 +2,10 @@ import type { AppSettings } from "@prisma/client";
 import cron from "node-cron";
 import { prisma } from "@/lib/prisma";
 import { getDayScheduleInfo, parseWfhDays } from "@/lib/holidays";
+import {
+  buildDailyReminderCopy,
+  buildMonevDeadlineCopy,
+} from "@/lib/message-templates";
 import { sendNotificationAllChannels, type ChannelDispatchResult } from "@/lib/notifications";
 import {
   DEFAULT_TIMEZONE,
@@ -70,17 +74,16 @@ export async function runReminderCheck(now: Date = new Date()): Promise<Reminder
     if (todayLog?.status !== "filled") {
       const dedupKey = `daily:${todayKey}`;
       const isWfh = todayInfo.workMode === "wfh";
+      const copy = buildDailyReminderCopy({
+        formattedDate: formatIndonesianDate(todayKey),
+        reminderTimeWita: settings.dailyReminderTime,
+        isWfh,
+      });
       const outcome = await sendNotificationAllChannels({
         type: "daily_reminder",
         dedupKey,
-        title: isWfh
-          ? "Pengingat Logbook Maganghub (WFH)"
-          : "Pengingat Logbook Maganghub",
-        message: `${
-          isWfh ? "Hari ini jadwal WFH. " : ""
-        }Status logbook ${formatIndonesianDate(todayKey)} masih Belum Diisi (jadwal pengingat ${
-          settings.dailyReminderTime
-        } WITA). Isi langsung di portal resmi lalu tandai selesai di tracker.`,
+        title: copy.title,
+        message: copy.message,
         portalUrl: settings.portalUrl,
         settings,
       });
@@ -103,7 +106,11 @@ export async function runReminderCheck(now: Date = new Date()): Promise<Reminder
 
     for (const schedule of schedules) {
       const daysLeft = diffCalendarDays(todayKey, schedule.dueDate);
-      let rule: { type: "monev_h3" | "monev_h1" | "monev_h0"; label: string; suffix: string } | null = null;
+      let rule: {
+        type: "monev_h3" | "monev_h1" | "monev_h0";
+        label: "H-3" | "H-1" | "Hari-H";
+        suffix: string;
+      } | null = null;
 
       if (daysLeft === 3) {
         rule = { type: "monev_h3", label: "H-3", suffix: "h3" };
@@ -116,11 +123,16 @@ export async function runReminderCheck(now: Date = new Date()): Promise<Reminder
       if (!rule) continue;
 
       const dedupKey = `monev:${schedule.id}:${rule.suffix}`;
+      const copy = buildMonevDeadlineCopy({
+        scheduleTitle: schedule.title,
+        formattedDueDate: formatIndonesianDate(schedule.dueDate),
+        urgencyLabel: rule.label,
+      });
       const outcome = await sendNotificationAllChannels({
         type: rule.type,
         dedupKey,
-        title: `Tenggat Monev ${rule.label}: ${schedule.title}`,
-        message: `Jadwal "${schedule.title}" jatuh tempo pada ${formatIndonesianDate(schedule.dueDate)} (${rule.label}). Pastikan laporan sudah dikirim di portal Monev Maganghub.`,
+        title: copy.title,
+        message: copy.message,
         portalUrl: settings.portalUrl,
         settings,
       });

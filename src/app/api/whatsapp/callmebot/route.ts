@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildTestNotificationCopy } from "@/lib/message-templates";
 import {
   buildCallMeBotPreviewUrl,
   maskSecret,
@@ -71,12 +72,14 @@ export async function POST(request: NextRequest) {
       new Date(),
       settings.timezone || DEFAULT_TIMEZONE
     );
+    const copy = buildTestNotificationCopy({
+      nowLabelWita: nowLabel,
+      dailyReminderTime: settings.dailyReminderTime,
+    });
     const outcome = await sendNotificationAllChannels({
       type: "test",
-      title: "Pengingat Logbook Monev Maganghub",
-      message:
-        customMessage ||
-        `Pengujian API CallMeBot berhasil dipicu pada ${nowLabel} WITA.`,
+      title: copy.title,
+      message: customMessage || copy.message,
       portalUrl: settings.portalUrl,
       settings,
       onlyChannel: "whatsapp",

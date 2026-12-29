@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { getDayScheduleInfo, getPeriodDateKeys, parseWfhDays } from "../src/lib/holidays";
 import {
+  buildDailyReminderCopy,
+  buildMonevDeadlineCopy,
+  buildTestNotificationCopy,
+} from "../src/lib/message-templates";
+import {
   buildCallMeBotUrl,
   maskSecret,
   normalizeOpenwaApiBase,
@@ -108,6 +113,29 @@ async function main() {
     cmbUrl,
     "https://api.callmebot.com/whatsapp.php?phone=+62896011007333&text=Pengingat%20Monev&apikey=123456"
   );
+
+  // 1e. Structured reminder message templates
+  const dailyWfh = buildDailyReminderCopy({
+    formattedDate: "Jumat, 8 Januari 2027",
+    reminderTimeWita: "16:00",
+    isWfh: true,
+  });
+  assert.ok(dailyWfh.title.includes("WFH"));
+  assert.ok(dailyWfh.message.includes("Mode Kerja: WFH"));
+
+  const monevH0 = buildMonevDeadlineCopy({
+    scheduleTitle: "Monev Periode 1",
+    formattedDueDate: "Rabu, 13 Januari 2027",
+    urgencyLabel: "Hari-H",
+  });
+  assert.ok(monevH0.title.includes("Hari-H"));
+  assert.ok(monevH0.message.includes("batas akhir"));
+
+  const testCopy = buildTestNotificationCopy({
+    nowLabelWita: "29 Des 15.17",
+    dailyReminderTime: "16:00",
+  });
+  assert.ok(testCopy.message.includes("16:00 WITA"));
 
   // 1d. OpenWA URL & chatId helpers + config resolution
   assert.equal(normalizeOpenwaApiBase("http://localhost:2785/"), "http://localhost:2785");
