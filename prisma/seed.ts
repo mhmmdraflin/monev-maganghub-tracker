@@ -11,7 +11,7 @@ async function main() {
       id: 1,
       portalUrl: process.env.MONEV_PORTAL_URL || "https://monev.maganghub.kemnaker.go.id/dashboard",
       timezone: process.env.TIMEZONE || "Asia/Makassar",
-      dailyReminderTime: "16:00",
+      dailyReminderTime: "16:00,17:00,18:00,19:00",
       dailyReminderEnabled: true,
       monevReminderEnabled: true,
       webPushEnabled: true,

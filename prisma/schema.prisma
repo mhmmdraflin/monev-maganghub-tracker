@@ -12,7 +12,7 @@ model AppSettings {
   id                   Int       @id @default(1)
   portalUrl            String    @default("https://monev.maganghub.kemnaker.go.id/dashboard")
   timezone             String    @default("Asia/Makassar")
-  dailyReminderTime    String    @default("16:00")
+  dailyReminderTime    String    @default("16:00,17:00,18:00,19:00")
   dailyReminderEnabled Boolean   @default(true)
   monevReminderEnabled Boolean   @default(true)
   webPushEnabled       Boolean   @default(true)

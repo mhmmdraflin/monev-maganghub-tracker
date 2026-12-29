@@ -48,6 +48,7 @@ interface SettingsPayload {
     portalUrl: string;
     timezone: string;
     dailyReminderTime: string;
+    dailyReminderTimes?: string[];
     dailyReminderEnabled: boolean;
     monevReminderEnabled: boolean;
     webPushEnabled: boolean;
@@ -124,7 +125,13 @@ export function SettingsClient() {
   // Settings fields
   const [portalUrl, setPortalUrl] = useState("https://monev.maganghub.kemnaker.go.id/dashboard");
   const [timezone, setTimezone] = useState("Asia/Makassar");
-  const [dailyReminderTime, setDailyReminderTime] = useState("16:00");
+  const [dailyReminderTimes, setDailyReminderTimes] = useState<string[]>([
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+  ]);
+  const [newReminderSlot, setNewReminderSlot] = useState("20:00");
   const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
   const [monevReminderEnabled, setMonevReminderEnabled] = useState(true);
   const [webPushEnabled, setWebPushEnabled] = useState(true);
@@ -191,7 +198,15 @@ export function SettingsClient() {
 
       setPortalUrl(settingsData.settings.portalUrl);
       setTimezone(settingsData.settings.timezone);
-      setDailyReminderTime(settingsData.settings.dailyReminderTime);
+      const loadedSlots =
+        settingsData.settings.dailyReminderTimes &&
+        settingsData.settings.dailyReminderTimes.length > 0
+          ? settingsData.settings.dailyReminderTimes
+          : settingsData.settings.dailyReminderTime
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+      setDailyReminderTimes(loadedSlots.length > 0 ? loadedSlots : ["16:00"]);
       setDailyReminderEnabled(settingsData.settings.dailyReminderEnabled);
       setMonevReminderEnabled(settingsData.settings.monevReminderEnabled);
       setWebPushEnabled(settingsData.settings.webPushEnabled);
@@ -251,6 +266,20 @@ export function SettingsClient() {
     );
   }
 
+  function handleAddReminderSlot() {
+    const trimmed = newReminderSlot.trim();
+    if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(trimmed)) return;
+    setDailyReminderTimes((prev) =>
+      prev.includes(trimmed) ? prev : [...prev, trimmed].sort()
+    );
+  }
+
+  function handleRemoveReminderSlot(slot: string) {
+    setDailyReminderTimes((prev) =>
+      prev.length <= 1 ? prev : prev.filter((item) => item !== slot)
+    );
+  }
+
   async function handleSaveSettings(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -261,7 +290,7 @@ export function SettingsClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           portalUrl,
-          dailyReminderTime,
+          dailyReminderTimes,
           dailyReminderEnabled,
           monevReminderEnabled,
           webPushEnabled,
@@ -567,7 +596,9 @@ export function SettingsClient() {
   }
 
   if (loading) {
-    return (
+    const reminderTimesSummary = `${dailyReminderTimes.join(", ")} WITA`;
+
+  return (
       <div className="space-y-4" role="status" aria-live="polite">
         <p className="text-sm font-medium text-[var(--muted)]">Memuat pengaturan...</p>
         <div className="h-48 rounded-lg border border-[var(--border)] bg-[var(--card)]" />
@@ -577,7 +608,9 @@ export function SettingsClient() {
   }
 
   if (error) {
-    return (
+    const reminderTimesSummary = `${dailyReminderTimes.join(", ")} WITA`;
+
+  return (
       <Card className="border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-[var(--status-red-text)]">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -596,6 +629,8 @@ export function SettingsClient() {
       </Card>
     );
   }
+
+  const reminderTimesSummary = `${dailyReminderTimes.join(", ")} WITA`;
 
   return (
     <div className="space-y-6">
@@ -706,7 +741,9 @@ export function SettingsClient() {
               <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih hari WFH">
                 {WEEKDAY_OPTIONS.map((opt) => {
                   const active = wfhDays.includes(opt.day);
-                  return (
+                  const reminderTimesSummary = `${dailyReminderTimes.join(", ")} WITA`;
+
+  return (
                     <button
                       key={opt.day}
                       type="button"
@@ -801,10 +838,10 @@ export function SettingsClient() {
             <div>
               <CardTitle className="flex items-center gap-2">
                 <BellIcon width={18} height={18} />
-                Koneksi WhatsApp (Pengingat {dailyReminderTime} WITA)
+                Koneksi WhatsApp (Pengingat {reminderTimesSummary})
               </CardTitle>
               <CardDescription>
-                Saat jam {dailyReminderTime} WITA pada hari kerja dan logbook masih Belum Diisi, pengingat beserta link portal Monev otomatis dikirim ke nomor WhatsApp Anda.
+                Pada jam {reminderTimesSummary} (hari kerja) saat logbook masih Belum Diisi, pengingat beserta link portal Monev otomatis dikirim ke WhatsApp dan Telegram Anda.
               </CardDescription>
             </div>
             <Badge
@@ -826,7 +863,7 @@ export function SettingsClient() {
                   Aktifkan Pengiriman WhatsApp &amp; Webhook
                 </Label>
                 <p className="text-xs text-[var(--muted)]">
-                  Berlaku untuk pengingat harian {dailyReminderTime} WITA serta tenggat Monev H-3, H-1, dan Hari-H.
+                  Berlaku untuk pengingat harian {reminderTimesSummary} serta tenggat Monev H-3, H-1, dan Hari-H.
                 </p>
               </div>
               <Switch
@@ -997,7 +1034,9 @@ export function SettingsClient() {
                       `Pengingat Logbook Monev Maganghub: ${portalUrl}`
                     );
                     const previewLink = `https://api.callmebot.com/whatsapp.php?phone=+${normalizedPhone}&text=${sampleText}&apikey=APIKEY_ANDA`;
-                    return (
+                    const reminderTimesSummary = `${dailyReminderTimes.join(", ")} WITA`;
+
+  return (
                       <div className="space-y-2.5">
                         <ol className="list-decimal pl-4 space-y-1">
                           <li>
@@ -1135,16 +1174,48 @@ export function SettingsClient() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 border-b border-[var(--border)] pb-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="reminder-time">Jam Pengingat Harian (WITA)</Label>
-                <Input
-                  id="reminder-time"
-                  type="time"
-                  required
-                  value={dailyReminderTime}
-                  onChange={(e) => setDailyReminderTime(e.target.value)}
-                  className="font-mono-num"
-                />
+              <div className="space-y-2">
+                <Label htmlFor="reminder-time-add">Jam Pengingat Harian (WITA)</Label>
+                <div className="flex flex-wrap gap-2">
+                  {dailyReminderTimes.map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      disabled={dailyReminderTimes.length <= 1}
+                      onClick={() => handleRemoveReminderSlot(slot)}
+                      aria-label={`Hapus jam pengingat ${slot} WITA`}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--wfh-border)] bg-[var(--wfh-bg)] px-3 font-mono-num text-sm font-semibold text-[var(--wfh-text)] cursor-pointer disabled:cursor-default disabled:opacity-75"
+                    >
+                      <span>{slot}</span>
+                      {dailyReminderTimes.length > 1 && (
+                        <span aria-hidden="true" className="text-xs font-bold">
+                          x
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    id="reminder-time-add"
+                    type="time"
+                    value={newReminderSlot}
+                    onChange={(e) => setNewReminderSlot(e.target.value)}
+                    className="font-mono-num"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={handleAddReminderSlot}
+                    className="shrink-0"
+                  >
+                    <PlusIcon width={15} height={15} />
+                    <span>Tambah</span>
+                  </Button>
+                </div>
+                <p className="text-xs text-[var(--muted)]">
+                  Pengingat berhenti otomatis hari itu begitu status ditandai Sudah Diisi. Klik chip jam untuk menghapus.
+                </p>
               </div>
               <div className="flex items-center justify-between gap-3 pt-1 sm:pt-6">
                 <div>
@@ -1378,7 +1449,9 @@ export function SettingsClient() {
             <ul className="divide-y divide-[var(--border)]">
               {schedules.map((item) => {
                 const isBusy = busyScheduleId === item.id;
-                return (
+                const reminderTimesSummary = `${dailyReminderTimes.join(", ")} WITA`;
+
+  return (
                   <li
                     key={item.id}
                     className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"

@@ -8,11 +8,14 @@ import {
 } from "@/lib/message-templates";
 import { sendNotificationAllChannels, type ChannelDispatchResult } from "@/lib/notifications";
 import {
+  DEFAULT_REMINDER_TIMES,
   DEFAULT_TIMEZONE,
   diffCalendarDays,
+  findActiveReminderSlot,
   formatIndonesianDate,
   getDateKeyInTz,
   getTimeHHMMInTz,
+  parseReminderTimes,
 } from "@/lib/time";
 
 export async function ensureAppSettings(): Promise<AppSettings> {
@@ -23,7 +26,7 @@ export async function ensureAppSettings(): Promise<AppSettings> {
       id: 1,
       portalUrl: process.env.MONEV_PORTAL_URL || "https://monev.maganghub.kemnaker.go.id/dashboard",
       timezone: DEFAULT_TIMEZONE,
-      dailyReminderTime: "16:00",
+      dailyReminderTime: DEFAULT_REMINDER_TIMES,
       dailyReminderEnabled: true,
       monevReminderEnabled: true,
       webPushEnabled: true,
@@ -61,23 +64,24 @@ export async function runReminderCheck(now: Date = new Date()): Promise<Reminder
 
   const details: ReminderCheckSummary["details"] = [];
 
-  // 1. Daily logbook reminder (only on workdays when today's status is not yet filled).
-  if (
-    settings.dailyReminderEnabled &&
-    !todayInfo.isHoliday &&
-    currentTimeWita >= settings.dailyReminderTime
-  ) {
+  // 1. Daily logbook reminder (per configured time slot on workdays when status is not yet filled).
+  const reminderSlots = parseReminderTimes(settings.dailyReminderTime);
+  const activeSlot = findActiveReminderSlot(currentTimeWita, reminderSlots);
+
+  if (settings.dailyReminderEnabled && !todayInfo.isHoliday && activeSlot) {
     const todayLog = await prisma.dailyLogStatus.findUnique({
       where: { dateKey: todayKey },
     });
 
     if (todayLog?.status !== "filled") {
-      const dedupKey = `daily:${todayKey}`;
+      const dedupKey = `daily:${todayKey}:${activeSlot.slot}`;
       const isWfh = todayInfo.workMode === "wfh";
       const copy = buildDailyReminderCopy({
         formattedDate: formatIndonesianDate(todayKey),
-        reminderTimeWita: settings.dailyReminderTime,
+        reminderTimeWita: activeSlot.slot,
         isWfh,
+        slotIndex: activeSlot.index,
+        slotTotal: activeSlot.total,
       });
       const outcome = await sendNotificationAllChannels({
         type: "daily_reminder",

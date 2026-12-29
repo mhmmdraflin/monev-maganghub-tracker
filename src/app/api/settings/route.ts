@@ -10,7 +10,11 @@ import {
   resolveEffectiveWhatsappConfig,
 } from "@/lib/notifications";
 import { ensureAppSettings } from "@/lib/scheduler";
-import { isValidDateKey, isValidTimeHHMM } from "@/lib/time";
+import {
+  isValidDateKey,
+  parseReminderTimes,
+  serializeReminderTimes,
+} from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +44,7 @@ export async function GET() {
         portalUrl: settings.portalUrl,
         timezone: settings.timezone,
         dailyReminderTime: settings.dailyReminderTime,
+        dailyReminderTimes: parseReminderTimes(settings.dailyReminderTime),
         dailyReminderEnabled: settings.dailyReminderEnabled,
         monevReminderEnabled: settings.monevReminderEnabled,
         webPushEnabled: settings.webPushEnabled,
@@ -77,6 +82,7 @@ export async function PATCH(request: NextRequest) {
     const body = (await request.json()) as Partial<{
       portalUrl: string;
       dailyReminderTime: string;
+      dailyReminderTimes: string[];
       dailyReminderEnabled: boolean;
       monevReminderEnabled: boolean;
       webPushEnabled: boolean;
@@ -108,15 +114,24 @@ export async function PATCH(request: NextRequest) {
       data.portalUrl = trimmed;
     }
 
-    if (typeof body.dailyReminderTime === "string") {
-      const trimmed = body.dailyReminderTime.trim();
-      if (!isValidTimeHHMM(trimmed)) {
+    if (body.dailyReminderTimes !== undefined) {
+      const slots = parseReminderTimes(body.dailyReminderTimes);
+      if (slots.length === 0) {
         return NextResponse.json(
-          { error: "Format jam pengingat harus HH:mm (contoh: 16:00)." },
+          { error: "Tambahkan minimal 1 jam pengingat yang valid (contoh: 16:00)." },
           { status: 400 }
         );
       }
-      data.dailyReminderTime = trimmed;
+      data.dailyReminderTime = serializeReminderTimes(slots);
+    } else if (typeof body.dailyReminderTime === "string") {
+      const slots = parseReminderTimes(body.dailyReminderTime);
+      if (slots.length === 0) {
+        return NextResponse.json(
+          { error: "Format jam pengingat harus HH:mm (contoh: 16:00,17:00,18:00,19:00)." },
+          { status: 400 }
+        );
+      }
+      data.dailyReminderTime = serializeReminderTimes(slots);
     }
 
     if (typeof body.trackingMode === "string") {
@@ -250,6 +265,7 @@ export async function PATCH(request: NextRequest) {
         portalUrl: updated.portalUrl,
         timezone: updated.timezone,
         dailyReminderTime: updated.dailyReminderTime,
+        dailyReminderTimes: parseReminderTimes(updated.dailyReminderTime),
         dailyReminderEnabled: updated.dailyReminderEnabled,
         monevReminderEnabled: updated.monevReminderEnabled,
         webPushEnabled: updated.webPushEnabled,

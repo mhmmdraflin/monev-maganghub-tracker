@@ -39,6 +39,7 @@ interface DashboardData {
     portalUrl: string;
     timezone: string;
     dailyReminderTime: string;
+    dailyReminderTimes?: string[];
     dailyReminderEnabled: boolean;
     monevReminderEnabled: boolean;
     webPushEnabled: boolean;
@@ -390,6 +391,11 @@ export function DashboardClient() {
   }
 
   const wfhLabels = settings.wfhDays.map((d) => WEEKDAY_NAMES[d]).filter(Boolean);
+  const reminderSlots =
+    settings.dailyReminderTimes && settings.dailyReminderTimes.length > 0
+      ? settings.dailyReminderTimes
+      : [settings.dailyReminderTime];
+  const reminderLabel = `${reminderSlots.join(", ")} WITA`;
   const nextMonevMeta = nextMonev ? countdownMeta(nextMonev.daysLeft) : null;
 
   return (
@@ -500,8 +506,8 @@ export function DashboardClient() {
                         : today.isHoliday
                         ? `${today.holidayName || "Libur"}. Pengingat harian dijeda otomatis.`
                         : today.isPastReminderTime
-                        ? `Melewati jam pengingat ${settings.dailyReminderTime} WITA`
-                        : `Pengingat aktif pukul ${settings.dailyReminderTime} WITA`}
+                        ? `Sudah memasuki jadwal pengingat (${reminderLabel})`
+                        : `Pengingat aktif pukul ${reminderLabel}`}
                     </div>
                   </div>
                 </div>
@@ -654,10 +660,8 @@ export function DashboardClient() {
             <dl className="space-y-3 text-sm">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
                 <dt className="text-[var(--muted)]">Pengingat harian</dt>
-                <dd className="font-mono-num font-semibold text-[var(--ink)]">
-                  {settings.dailyReminderEnabled
-                    ? `${settings.dailyReminderTime} WITA`
-                    : "Nonaktif"}
+                <dd className="font-mono-num text-right text-xs font-semibold text-[var(--ink)]">
+                  {settings.dailyReminderEnabled ? reminderLabel : "Nonaktif"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">

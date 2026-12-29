@@ -11,7 +11,7 @@ Aplikasi ini bersifat **read-only tracking dan pengingat**. Di dalamnya tidak ad
 - **Kalender Kepatuhan 7 / 30 Hari:** Riwayat tanggal dengan kode warna + ikon + label aksesibilitas. Klik tanggal untuk menandai atau membatalkan status.
 - **Mode Tracking Fleksibel:** Default mode manual, dilengkapi modul terpisah `src/services/monevSync.ts` (read-only) dengan *mock mode* dan kerangka fetch API eksternal.
 - **Notifikasi & Pengingat Otomatis (WITA / `Asia/Makassar`):**
-  - Pengingat harian pada jam pilihan (default `16:00 WITA`), hanya terkirim jika logbook hari ini masih *Belum Diisi*.
+  - Pengingat harian pada slot jam pilihan (default `16:00, 17:00, 18:00, 19:00 WITA`), hanya terkirim selama logbook hari ini masih *Belum Diisi*.
   - Pengingat tenggat Monev otomatis pada **H-3**, **H-1**, dan **Hari-H**.
   - Kanal **Web Push Notification** di browser dengan tombol aksi membuka URL Portal Monev.
   - Integrasi opsional webhook **Telegram Bot** dan **WhatsApp API** (Fonnte atau Wablas) via variabel `.env`.

@@ -22,11 +22,13 @@ import {
 import {
   addDaysToDateKey,
   diffCalendarDays,
+  findActiveReminderSlot,
   getDateKeyInTz,
   getRecentDateKeys,
   getTimeHHMMInTz,
   isValidDateKey,
   isValidTimeHHMM,
+  parseReminderTimes,
 } from "../src/lib/time";
 import { syncFromMonevPortal } from "../src/services/monevSync";
 
@@ -188,6 +190,16 @@ async function main() {
     remainingWorkdays: 0,
   });
   assert.equal(zeroCalc.dailyRate, 0);
+
+  // 1g. Multi-slot reminder matching (16:00, 17:00, 18:00, 19:00 WITA)
+  const slots = parseReminderTimes("19:00, 16:00, 17:00, 18:00, 16:00, invalid");
+  assert.deepEqual(slots, ["16:00", "17:00", "18:00", "19:00"]);
+  assert.equal(findActiveReminderSlot("15:59", slots), null);
+  assert.deepEqual(findActiveReminderSlot("16:00", slots), { slot: "16:00", index: 1, total: 4 });
+  assert.deepEqual(findActiveReminderSlot("17:15", slots), { slot: "17:00", index: 2, total: 4 });
+  assert.deepEqual(findActiveReminderSlot("18:59", slots), { slot: "18:00", index: 3, total: 4 });
+  assert.deepEqual(findActiveReminderSlot("19:00", slots), { slot: "19:00", index: 4, total: 4 });
+  assert.equal(findActiveReminderSlot("20:00", slots), null);
 
   // 1d. OpenWA URL & chatId helpers + config resolution
   assert.equal(normalizeOpenwaApiBase("http://localhost:2785/"), "http://localhost:2785");

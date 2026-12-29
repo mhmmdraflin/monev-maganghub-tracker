@@ -16,6 +16,7 @@ import {
   getDateKeyInTz,
   getRecentDateKeys,
   getTimeHHMMInTz,
+  parseReminderTimes,
 } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -129,12 +130,15 @@ export async function GET() {
     }));
 
     const nextMonev = upcomingSchedules[0] ?? null;
+    const reminderSlots = parseReminderTimes(settings.dailyReminderTime);
+    const firstSlot = reminderSlots[0] ?? "16:00";
 
     return NextResponse.json({
       settings: {
         portalUrl: settings.portalUrl,
         timezone: settings.timezone,
         dailyReminderTime: settings.dailyReminderTime,
+        dailyReminderTimes: reminderSlots,
         dailyReminderEnabled: settings.dailyReminderEnabled,
         monevReminderEnabled: settings.monevReminderEnabled,
         webPushEnabled: settings.webPushEnabled,
@@ -150,7 +154,7 @@ export async function GET() {
         dateKey: todayKey,
         formattedDate: formatIndonesianDate(todayKey),
         currentTimeWita,
-        isPastReminderTime: currentTimeWita >= settings.dailyReminderTime,
+        isPastReminderTime: currentTimeWita >= firstSlot,
         status: todayLog?.status === "filled" ? "filled" : "pending",
         markedAt: todayLog?.markedAt ? todayLog.markedAt.toISOString() : null,
         source: todayLog?.source ?? "manual",

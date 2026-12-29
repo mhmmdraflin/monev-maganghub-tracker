@@ -1,3 +1,5 @@
+import { formatReminderTimesLabel } from "@/lib/time";
+
 export interface ReminderCopy {
   title: string;
   message: string;
@@ -7,8 +9,15 @@ export function buildDailyReminderCopy(params: {
   formattedDate: string;
   reminderTimeWita: string;
   isWfh: boolean;
+  slotIndex?: number;
+  slotTotal?: number;
 }): ReminderCopy {
-  const { formattedDate, reminderTimeWita, isWfh } = params;
+  const { formattedDate, reminderTimeWita, isWfh, slotIndex, slotTotal } = params;
+  const slotSuffix =
+    slotIndex && slotTotal && slotTotal > 1
+      ? ` (Pengingat ke-${slotIndex} dari ${slotTotal})`
+      : "";
+
   return {
     title: isWfh
       ? "Pengingat Logbook Maganghub (WFH)"
@@ -17,7 +26,7 @@ export function buildDailyReminderCopy(params: {
       `Tanggal: ${formattedDate}`,
       `Mode Kerja: ${isWfh ? "WFH" : "WFO"}`,
       "Status: Belum Diisi",
-      `Jadwal Pengingat: ${reminderTimeWita} WITA`,
+      `Jadwal Pengingat: ${reminderTimeWita} WITA${slotSuffix}`,
       "",
       "Silakan isi logbook harian langsung di portal resmi Monev Maganghub, lalu tandai Sudah Diisi di tracker.",
     ].join("\n"),
@@ -53,13 +62,13 @@ export function buildTestNotificationCopy(params: {
 }): ReminderCopy {
   const { nowLabelWita, dailyReminderTime } = params;
   return {
-    title: "Uji Koneksi WhatsApp Monev Maganghub",
+    title: "Uji Koneksi WhatsApp & Telegram Monev Maganghub",
     message: [
       `Waktu Uji: ${nowLabelWita} WITA`,
       "Status: Koneksi aktif",
-      `Jadwal Harian: ${dailyReminderTime} WITA (hari kerja, otomatis libur pada akhir pekan dan tanggal merah)`,
+      `Jadwal Harian: ${formatReminderTimesLabel(dailyReminderTime)} (hari kerja, otomatis libur pada akhir pekan dan tanggal merah)`,
       "",
-      "Pesan ini menandakan pengingat Monev Maganghub siap terkirim ke nomor Anda.",
+      "Pesan ini menandakan pengingat Monev Maganghub siap terkirim otomatis selama logbook hari ini masih Belum Diisi.",
     ].join("\n"),
   };
 }
