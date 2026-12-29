@@ -28,6 +28,14 @@
   --status-red-border: #b91c1c;
   --status-red-text: #7f1d1d;
   --status-red-solid: #b91c1c;
+
+  --status-holiday-bg: #f1efea;
+  --status-holiday-border: #c5bfb4;
+  --status-holiday-text: #44403c;
+
+  --wfh-bg: #eff6ff;
+  --wfh-border: #1d4ed8;
+  --wfh-text: #1e3a8a;
 }
 
 .dark {
@@ -58,6 +66,14 @@
   --status-red-border: #f87171;
   --status-red-text: #fecaca;
   --status-red-solid: #b91c1c;
+
+  --status-holiday-bg: #262421;
+  --status-holiday-border: #4a453e;
+  --status-holiday-text: #d6d3cd;
+
+  --wfh-bg: #172554;
+  --wfh-border: #60a5fa;
+  --wfh-text: #bfdbfe;
 }
 
 html,

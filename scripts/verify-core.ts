@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getDayScheduleInfo, getPeriodDateKeys, parseWfhDays } from "../src/lib/holidays";
 import { prisma } from "../src/lib/prisma";
 import { runReminderCheck } from "../src/lib/scheduler";
 import {
@@ -35,6 +36,25 @@ async function main() {
   assert.equal(recent7.length, 7);
   assert.equal(recent7[0], "2026-12-23");
   assert.equal(recent7[6], "2026-12-29");
+
+  // 1b. Indonesian Holidays (Dec 2026 & 2027) + Friday WFH rules
+  const opts = { skipHolidays: true, wfhDays: parseWfhDays("5") };
+  assert.equal(getDayScheduleInfo("2026-12-24", opts).isHoliday, true);
+  assert.equal(getDayScheduleInfo("2026-12-24", opts).holidayKind, "cuti_bersama");
+  assert.equal(getDayScheduleInfo("2026-12-25", opts).isHoliday, true);
+  assert.equal(getDayScheduleInfo("2026-12-25", opts).workMode, "holiday"); // Holiday overrides WFH Friday
+  assert.equal(getDayScheduleInfo("2026-12-26", opts).isHoliday, true);
+  assert.equal(getDayScheduleInfo("2027-01-01", opts).isHoliday, true);
+  assert.equal(getDayScheduleInfo("2027-01-05", opts).isHoliday, true);
+  assert.equal(getDayScheduleInfo("2027-03-10", opts).isHoliday, true);
+  assert.equal(getDayScheduleInfo("2026-12-18", opts).workMode, "wfh"); // Friday workday
+  assert.equal(getDayScheduleInfo("2027-01-08", opts).workMode, "wfh"); // Friday workday
+  assert.equal(getDayScheduleInfo("2026-12-29", opts).workMode, "wfo"); // Tuesday workday
+
+  const period1 = getPeriodDateKeys("2026-12-14");
+  assert.equal(period1.startDate, "2026-12-14");
+  assert.equal(period1.endDate, "2027-01-13");
+  assert.equal(period1.dateKeys.length, 31);
 
   // 2. Sync service (manual & mock)
   const manualRes = await syncFromMonevPortal("manual");
@@ -110,6 +130,35 @@ async function main() {
       false
     );
 
+    // Holiday (25 Des 2026 Natal) at 16:30 WITA must skip daily_reminder
+    const holidayRun = await runReminderCheck(new Date("2026-12-25T08:30:00.000Z"));
+    assert.equal(
+      holidayRun.details.some((d) => d.type === "daily_reminder"),
+      false
+    );
+
+    // WFH Friday (8 Jan 2027) at 16:30 WITA must trigger daily_reminder mentioning WFH
+    const wfhKey = "2027-01-08";
+    const backupWfh = await prisma.dailyLogStatus.findUnique({ where: { dateKey: wfhKey } });
+    await prisma.dailyLogStatus.deleteMany({ where: { dateKey: wfhKey } });
+    createdDedupKeys.push(`daily:${wfhKey}`);
+    const wfhRun = await runReminderCheck(new Date("2027-01-08T08:30:00.000Z"));
+    assert.equal(
+      wfhRun.details.some((d) => d.type === "daily_reminder"),
+      true
+    );
+    const wfhLog = await prisma.notificationLog.findFirst({
+      where: { dedupKey: { startsWith: `daily:${wfhKey}` } },
+    });
+    assert.ok(wfhLog?.title.includes("WFH"));
+    if (backupWfh) {
+      await prisma.dailyLogStatus.upsert({
+        where: { dateKey: wfhKey },
+        update: { status: backupWfh.status, source: backupWfh.source, markedAt: backupWfh.markedAt },
+        create: { dateKey: wfhKey, status: backupWfh.status, source: backupWfh.source, markedAt: backupWfh.markedAt },
+      });
+    }
+
     // Test mock sync updates today to filled
     const mockRes = await syncFromMonevPortal("sync_mock");
     assert.equal(mockRes.ok, true);
@@ -147,6 +196,9 @@ async function main() {
           webPushEnabled: backupSettings.webPushEnabled,
           webhookEnabled: backupSettings.webhookEnabled,
           trackingMode: backupSettings.trackingMode,
+          wfhDays: backupSettings.wfhDays,
+          skipHolidays: backupSettings.skipHolidays,
+          periodStartDate: backupSettings.periodStartDate,
           lastSyncAt: backupSettings.lastSyncAt,
         },
       });

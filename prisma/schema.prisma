@@ -17,6 +17,9 @@ model AppSettings {
   webPushEnabled       Boolean   @default(true)
   webhookEnabled       Boolean   @default(false)
   trackingMode         String    @default("manual")
+  wfhDays              String    @default("5")
+  skipHolidays         Boolean   @default(true)
+  periodStartDate      String    @default("2026-12-14")
   lastSyncAt           DateTime?
   updatedAt            DateTime  @updatedAt
 }

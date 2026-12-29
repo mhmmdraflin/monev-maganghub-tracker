@@ -14,6 +14,7 @@ import {
 import {
   ComplianceCalendar,
   type CalendarDay,
+  type CalendarSummary,
 } from "@/components/compliance-calendar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -26,6 +27,13 @@ import {
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
+interface HolidayItem {
+  dateKey: string;
+  formattedDate: string;
+  name: string;
+  kind: "libur_nasional" | "cuti_bersama";
+}
+
 interface DashboardData {
   settings: {
     portalUrl: string;
@@ -36,6 +44,10 @@ interface DashboardData {
     webPushEnabled: boolean;
     webhookEnabled: boolean;
     trackingMode: "manual" | "sync_mock" | "sync_api";
+    wfhDays: number[];
+    skipHolidays: boolean;
+    periodStartDate: string;
+    periodEndDate: string;
     lastSyncAt: string | null;
   };
   today: {
@@ -46,6 +58,11 @@ interface DashboardData {
     status: "filled" | "pending";
     markedAt: string | null;
     source: string;
+    isHoliday: boolean;
+    isWeekend: boolean;
+    holidayName: string | null;
+    holidayKind: "libur_nasional" | "cuti_bersama" | "weekend" | null;
+    workMode: "holiday" | "wfh" | "wfo";
   };
   nextMonev: {
     id: string;
@@ -66,8 +83,16 @@ interface DashboardData {
     isCompleted: boolean;
   }>;
   calendar30Days: CalendarDay[];
-  summary7Days: { filled: number; missed: number; total: number };
-  summary30Days: { filled: number; missed: number; total: number };
+  periodCalendar: {
+    startDate: string;
+    endDate: string;
+    formattedRange: string;
+    days: CalendarDay[];
+  };
+  summary7Days: CalendarSummary;
+  summary30Days: CalendarSummary;
+  summaryPeriod: CalendarSummary;
+  upcomingHolidays: HolidayItem[];
   recentNotifications: Array<{
     id: string;
     type: string;
@@ -86,6 +111,8 @@ interface DashboardData {
     vapidConfigured: boolean;
   };
 }
+
+const WEEKDAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 function formatWitaTime(iso: string, timeZone: string): string {
   try {
@@ -333,8 +360,10 @@ export function DashboardClient() {
 
   const { today, settings, nextMonev, pushSubscriptionCount, webhookStatus } = data;
   const isTodayFilled = today.status === "filled";
-  const todayTone: "green" | "amber" | "red" = isTodayFilled
+  const todayTone: "green" | "amber" | "red" | "holiday" = isTodayFilled
     ? "green"
+    : today.isHoliday
+    ? "holiday"
     : today.isPastReminderTime
     ? "red"
     : "amber";
@@ -349,6 +378,7 @@ export function DashboardClient() {
     );
   }
 
+  const wfhLabels = settings.wfhDays.map((d) => WEEKDAY_NAMES[d]).filter(Boolean);
   const nextMonevMeta = nextMonev ? countdownMeta(nextMonev.daysLeft) : null;
 
   return (
@@ -405,6 +435,18 @@ export function DashboardClient() {
                   <span className="font-mono-num text-sm font-semibold text-[var(--ink)]">
                     {today.formattedDate}
                   </span>
+                  {!today.isHoliday && (
+                    <span
+                      className={cn(
+                        "rounded border px-2 py-0.5 text-xs font-semibold",
+                        today.workMode === "wfh"
+                          ? "border-[var(--wfh-border)] bg-[var(--wfh-bg)] text-[var(--wfh-text)]"
+                          : "border-[var(--border)] bg-[var(--inset)] text-[var(--ink)]"
+                      )}
+                    >
+                      {today.workMode === "wfh" ? "WFH" : "WFO"}
+                    </span>
+                  )}
                 </div>
 
                 <div
@@ -415,25 +457,37 @@ export function DashboardClient() {
                     todayTone === "amber" &&
                       "border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber-text)]",
                     todayTone === "red" &&
-                      "border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-[var(--status-red-text)]"
+                      "border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-[var(--status-red-text)]",
+                    todayTone === "holiday" &&
+                      "border-[var(--status-holiday-border)] bg-[var(--status-holiday-bg)] text-[var(--status-holiday-text)]"
                   )}
                 >
                   {todayTone === "green" ? (
                     <CheckIcon width={22} height={22} />
                   ) : todayTone === "amber" ? (
                     <ClockIcon width={22} height={22} />
+                  ) : todayTone === "holiday" ? (
+                    <CalendarIcon width={22} height={22} />
                   ) : (
                     <AlertIcon width={22} height={22} />
                   )}
                   <div>
                     <div className="text-lg sm:text-xl font-bold leading-tight">
-                      {isTodayFilled ? "Sudah Diisi" : "Belum Diisi"}
+                      {isTodayFilled
+                        ? "Sudah Diisi"
+                        : today.isHoliday
+                        ? "Hari Libur"
+                        : "Belum Diisi"}
                     </div>
                     <div className="text-xs sm:text-sm font-medium">
                       {isTodayFilled
                         ? today.markedAt
-                          ? `Ditandai pukul ${formatWitaTime(today.markedAt, settings.timezone)} WITA (${today.source === "sync" ? "sinkronisasi" : "manual"})`
+                          ? `Ditandai pukul ${formatWitaTime(today.markedAt, settings.timezone)} WITA (${
+                              today.source === "sync" ? "sinkronisasi" : "manual"
+                            })`
                           : "Tercatat selesai"
+                        : today.isHoliday
+                        ? `${today.holidayName || "Libur"}. Pengingat harian dijeda otomatis.`
                         : today.isPastReminderTime
                         ? `Melewati jam pengingat ${settings.dailyReminderTime} WITA`
                         : `Pengingat aktif pukul ${settings.dailyReminderTime} WITA`}
@@ -456,31 +510,33 @@ export function DashboardClient() {
                   <ExternalLinkIcon width={16} height={16} />
                 </a>
 
-                <Button
-                  variant={isTodayFilled ? "secondary" : "success"}
-                  size="lg"
-                  disabled={busyToday}
-                  onClick={() =>
-                    handleToggleDate(today.dateKey, isTodayFilled ? "pending" : "filled")
-                  }
-                  className="w-full sm:w-auto"
-                >
-                  <CheckIcon width={16} height={16} />
-                  <span>
-                    {busyToday
-                      ? "Menyimpan..."
-                      : isTodayFilled
-                      ? "Ubah ke Belum Diisi"
-                      : "Tandai Sudah Diisi"}
-                  </span>
-                </Button>
+                {!today.isHoliday && (
+                  <Button
+                    variant={isTodayFilled ? "secondary" : "success"}
+                    size="lg"
+                    disabled={busyToday}
+                    onClick={() =>
+                      handleToggleDate(today.dateKey, isTodayFilled ? "pending" : "filled")
+                    }
+                    className="w-full sm:w-auto"
+                  >
+                    <CheckIcon width={16} height={16} />
+                    <span>
+                      {busyToday
+                        ? "Menyimpan..."
+                        : isTodayFilled
+                        ? "Ubah ke Belum Diisi"
+                        : "Tandai Sudah Diisi"}
+                    </span>
+                  </Button>
+                )}
               </div>
             </div>
           </div>
         </Card>
       </section>
 
-      {/* Asymmetric Split: Monev Countdown + Reminder & Tracking Mode */}
+      {/* Asymmetric Split: Monev Countdown + Reminder & Schedule Info */}
       <div className="grid gap-4 md:grid-cols-5">
         <Card className="md:col-span-3">
           <CardHeader className="flex flex-row items-start justify-between gap-3">
@@ -576,10 +632,10 @@ export function DashboardClient() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <BellIcon width={18} height={18} />
-              Pengingat &amp; Mode
+              Pengingat &amp; Jadwal Kerja
             </CardTitle>
             <CardDescription>
-              Ringkasan kanal notifikasi dan sumber status saat ini.
+              Ringkasan kanal notifikasi, hari WFH, dan libur nasional.
             </CardDescription>
           </CardHeader>
 
@@ -594,6 +650,20 @@ export function DashboardClient() {
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+                <dt className="text-[var(--muted)]">Jadwal WFH</dt>
+                <dd className="font-medium text-[var(--ink)]">
+                  {wfhLabels.length > 0 ? wfhLabels.join(", ") : "Tidak ada"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+                <dt className="text-[var(--muted)]">Tanggal merah</dt>
+                <dd>
+                  <Badge variant={settings.skipHolidays ? "green" : "amber"}>
+                    {settings.skipHolidays ? "Dijeda otomatis" : "Tetap ingatkan"}
+                  </Badge>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
                 <dt className="text-[var(--muted)]">Web Push browser</dt>
                 <dd>
                   <Badge variant={pushSubscriptionCount > 0 ? "green" : "amber"}>
@@ -601,14 +671,6 @@ export function DashboardClient() {
                       ? `${pushSubscriptionCount} perangkat`
                       : "Belum aktif"}
                   </Badge>
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
-                <dt className="text-[var(--muted)]">Webhook eksternal</dt>
-                <dd className="text-right font-medium text-[var(--ink)]">
-                  {settings.webhookEnabled && activeWebhookNames.length > 0
-                    ? activeWebhookNames.join(", ")
-                    : "Tidak aktif"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -633,90 +695,143 @@ export function DashboardClient() {
                 </Button>
               )}
               <Link
-                href="/settings#notifikasi"
+                href="/settings#jadwal-kerja"
                 className={cn(
                   buttonVariants({ variant: "secondary", size: "sm" }),
                   settings.trackingMode === "manual" ? "w-full" : "flex-1"
                 )}
               >
-                Atur Notifikasi
+                Atur Jadwal &amp; Notifikasi
               </Link>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Compliance Calendar (7 / 30 days) */}
+      {/* Compliance Calendar (Periode Aktif / 7 / 30 days) */}
       <ComplianceCalendar
+        periodRangeLabel={data.periodCalendar.formattedRange}
+        periodDays={data.periodCalendar.days}
         days30={data.calendar30Days}
+        summaryPeriod={data.summaryPeriod}
         summary7={data.summary7Days}
         summary30={data.summary30Days}
         togglingDate={togglingDate}
         onToggleDate={handleToggleDate}
       />
 
-      {/* Recent Notification Log */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Riwayat Notifikasi Terbaru</CardTitle>
-          <CardDescription>
-            Catatan 10 pengiriman terakhir dari scheduler atau tombol uji kirim.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {data.recentNotifications.length === 0 ? (
-            <div className="rounded-md border border-[var(--border)] bg-[var(--inset)] p-4 text-sm text-[var(--muted)]">
-              Belum ada notifikasi yang tercatat. Gunakan tombol{" "}
-              <span className="font-semibold text-[var(--ink)]">Test Kirim Notifikasi</span>{" "}
-              di halaman Pengaturan untuk memverifikasi kanal Anda.
+      {/* Bottom Split: Upcoming Holidays 2027 + Recent Notifications */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between gap-3">
+            <div>
+              <CardTitle>Tanggal Merah Terdekat (2027)</CardTitle>
+              <CardDescription>
+                Referensi SKB 3 Menteri. Pengingat harian otomatis libur pada tanggal ini.
+              </CardDescription>
             </div>
-          ) : (
-            <ul className="divide-y divide-[var(--border)]">
-              {data.recentNotifications.map((entry) => (
-                <li
-                  key={entry.id}
-                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[var(--ink)]">
-                        {notificationTypeLabel(entry.type)}
-                      </span>
-                      <span className="text-xs font-medium text-[var(--muted)]">
-                        via {channelLabel(entry.channel)}
-                      </span>
+            <Link
+              href="/settings#daftar-libur"
+              className="inline-flex min-h-[44px] items-center rounded-md px-2 text-sm font-semibold text-[var(--accent-link)] hover:underline shrink-0"
+            >
+              Lihat semua
+            </Link>
+          </CardHeader>
+          <CardContent>
+            {data.upcomingHolidays.length === 0 ? (
+              <p className="text-sm text-[var(--muted)]">
+                Tidak ada tanggal merah tersisa di daftar tahun berjalan.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--border)]">
+                {data.upcomingHolidays.map((holiday) => (
+                  <li
+                    key={holiday.dateKey}
+                    className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--ink)]">
+                        {holiday.name}
+                      </div>
+                      <div className="font-mono-num text-xs text-[var(--muted)]">
+                        {holiday.formattedDate}
+                      </div>
                     </div>
-                    <p className="text-xs sm:text-sm text-[var(--muted)] break-words">
-                      {entry.errorDetail || entry.message}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono-num text-xs text-[var(--muted)]">
-                      {formatWitaDateTime(entry.createdAt, settings.timezone)} WITA
-                    </span>
                     <Badge
-                      variant={
-                        entry.status === "sent"
-                          ? "green"
-                          : entry.status === "failed"
-                          ? "red"
-                          : "amber"
-                      }
+                      variant={holiday.kind === "cuti_bersama" ? "amber" : "neutral"}
+                      className="self-start sm:self-center shrink-0"
                     >
-                      {entry.status === "sent"
-                        ? "Terkirim"
-                        : entry.status === "failed"
-                        ? "Gagal"
-                        : "Dilewati"}
+                      {holiday.kind === "cuti_bersama" ? "Cuti Bersama" : "Libur Nasional"}
                     </Badge>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Riwayat Notifikasi Terbaru</CardTitle>
+            <CardDescription>
+              Catatan 10 pengiriman terakhir dari scheduler atau tombol uji kirim.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.recentNotifications.length === 0 ? (
+              <div className="rounded-md border border-[var(--border)] bg-[var(--inset)] p-4 text-sm text-[var(--muted)]">
+                Belum ada notifikasi yang tercatat. Gunakan tombol{" "}
+                <span className="font-semibold text-[var(--ink)]">Test Kirim Notifikasi</span>{" "}
+                di halaman Pengaturan untuk memverifikasi kanal Anda.
+              </div>
+            ) : (
+              <ul className="divide-y divide-[var(--border)]">
+                {data.recentNotifications.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--ink)]">
+                          {notificationTypeLabel(entry.type)}
+                        </span>
+                        <span className="text-xs font-medium text-[var(--muted)]">
+                          via {channelLabel(entry.channel)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--muted)] break-words">
+                        {entry.errorDetail || entry.message}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono-num text-xs text-[var(--muted)]">
+                        {formatWitaDateTime(entry.createdAt, settings.timezone)} WITA
+                      </span>
+                      <Badge
+                        variant={
+                          entry.status === "sent"
+                            ? "green"
+                            : entry.status === "failed"
+                            ? "red"
+                            : "amber"
+                        }
+                      >
+                        {entry.status === "sent"
+                          ? "Terkirim"
+                          : entry.status === "failed"
+                          ? "Gagal"
+                          : "Dilewati"}
+                      </Badge>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

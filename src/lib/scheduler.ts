@@ -1,6 +1,7 @@
 import type { AppSettings } from "@prisma/client";
 import cron from "node-cron";
 import { prisma } from "@/lib/prisma";
+import { getDayScheduleInfo, parseWfhDays } from "@/lib/holidays";
 import { sendNotificationAllChannels, type ChannelDispatchResult } from "@/lib/notifications";
 import {
   DEFAULT_TIMEZONE,
@@ -24,6 +25,9 @@ export async function ensureAppSettings(): Promise<AppSettings> {
       webPushEnabled: true,
       webhookEnabled: false,
       trackingMode: "manual",
+      wfhDays: "5",
+      skipHolidays: true,
+      periodStartDate: "2026-12-14",
     },
   });
 }
@@ -46,22 +50,37 @@ export async function runReminderCheck(now: Date = new Date()): Promise<Reminder
   const timeZone = settings.timezone || DEFAULT_TIMEZONE;
   const todayKey = getDateKeyInTz(now, timeZone);
   const currentTimeWita = getTimeHHMMInTz(now, timeZone);
+  const todayInfo = getDayScheduleInfo(todayKey, {
+    skipHolidays: settings.skipHolidays,
+    wfhDays: parseWfhDays(settings.wfhDays),
+  });
 
   const details: ReminderCheckSummary["details"] = [];
 
-  // 1. Daily logbook reminder (only if today's status is not yet filled).
-  if (settings.dailyReminderEnabled && currentTimeWita >= settings.dailyReminderTime) {
+  // 1. Daily logbook reminder (only on workdays when today's status is not yet filled).
+  if (
+    settings.dailyReminderEnabled &&
+    !todayInfo.isHoliday &&
+    currentTimeWita >= settings.dailyReminderTime
+  ) {
     const todayLog = await prisma.dailyLogStatus.findUnique({
       where: { dateKey: todayKey },
     });
 
     if (todayLog?.status !== "filled") {
       const dedupKey = `daily:${todayKey}`;
+      const isWfh = todayInfo.workMode === "wfh";
       const outcome = await sendNotificationAllChannels({
         type: "daily_reminder",
         dedupKey,
-        title: "Pengingat Logbook Maganghub",
-        message: `Status logbook ${formatIndonesianDate(todayKey)} masih Belum Diisi (jadwal pengingat ${settings.dailyReminderTime} WITA). Isi langsung di portal resmi lalu tandai selesai di tracker.`,
+        title: isWfh
+          ? "Pengingat Logbook Maganghub (WFH)"
+          : "Pengingat Logbook Maganghub",
+        message: `${
+          isWfh ? "Hari ini jadwal WFH. " : ""
+        }Status logbook ${formatIndonesianDate(todayKey)} masih Belum Diisi (jadwal pengingat ${
+          settings.dailyReminderTime
+        } WITA). Isi langsung di portal resmi lalu tandai selesai di tracker.`,
         portalUrl: settings.portalUrl,
         settings,
       });

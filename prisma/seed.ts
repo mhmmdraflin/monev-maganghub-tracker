@@ -17,6 +17,9 @@ async function main() {
       webPushEnabled: true,
       webhookEnabled: false,
       trackingMode: "manual",
+      wfhDays: "5",
+      skipHolidays: true,
+      periodStartDate: "2026-12-14",
     },
   });
 

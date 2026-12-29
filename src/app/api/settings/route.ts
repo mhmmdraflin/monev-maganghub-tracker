@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getAllHolidaysList, parseWfhDays, serializeWfhDays } from "@/lib/holidays";
 import { getWebhookConfigStatus } from "@/lib/notifications";
 import { ensureAppSettings } from "@/lib/scheduler";
-import { isValidTimeHHMM } from "@/lib/time";
+import { isValidDateKey, isValidTimeHHMM } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +35,12 @@ export async function GET() {
         webPushEnabled: settings.webPushEnabled,
         webhookEnabled: settings.webhookEnabled,
         trackingMode: settings.trackingMode,
+        wfhDays: parseWfhDays(settings.wfhDays),
+        skipHolidays: settings.skipHolidays,
+        periodStartDate: settings.periodStartDate,
         lastSyncAt: settings.lastSyncAt ? settings.lastSyncAt.toISOString() : null,
       },
+      holidaysList: getAllHolidaysList(),
       pushSubscriptionCount,
       webhookStatus: getWebhookConfigStatus(),
     });
@@ -55,6 +60,9 @@ export async function PATCH(request: NextRequest) {
       webPushEnabled: boolean;
       webhookEnabled: boolean;
       trackingMode: string;
+      wfhDays: number[] | string;
+      skipHolidays: boolean;
+      periodStartDate: string;
     }>;
 
     const data: Record<string, string | boolean> = {};
@@ -88,6 +96,28 @@ export async function PATCH(request: NextRequest) {
       data.trackingMode = body.trackingMode;
     }
 
+    if (body.wfhDays !== undefined) {
+      if (!Array.isArray(body.wfhDays) && typeof body.wfhDays !== "string") {
+        return NextResponse.json({ error: "Format hari WFH tidak valid." }, { status: 400 });
+      }
+      data.wfhDays = serializeWfhDays(parseWfhDays(body.wfhDays));
+    }
+
+    if (typeof body.skipHolidays === "boolean") {
+      data.skipHolidays = body.skipHolidays;
+    }
+
+    if (typeof body.periodStartDate === "string") {
+      const trimmed = body.periodStartDate.trim();
+      if (!isValidDateKey(trimmed)) {
+        return NextResponse.json(
+          { error: "Tanggal mulai periode wajib berformat YYYY-MM-DD." },
+          { status: 400 }
+        );
+      }
+      data.periodStartDate = trimmed;
+    }
+
     if (typeof body.dailyReminderEnabled === "boolean") {
       data.dailyReminderEnabled = body.dailyReminderEnabled;
     }
@@ -118,6 +148,9 @@ export async function PATCH(request: NextRequest) {
         webPushEnabled: updated.webPushEnabled,
         webhookEnabled: updated.webhookEnabled,
         trackingMode: updated.trackingMode,
+        wfhDays: parseWfhDays(updated.wfhDays),
+        skipHolidays: updated.skipHolidays,
+        periodStartDate: updated.periodStartDate,
         lastSyncAt: updated.lastSyncAt ? updated.lastSyncAt.toISOString() : null,
       },
     });

@@ -23,6 +23,13 @@ import { Input, Label, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
+interface HolidayEntry {
+  dateKey: string;
+  formattedDate: string;
+  name: string;
+  kind: "libur_nasional" | "cuti_bersama";
+}
+
 interface SettingsPayload {
   settings: {
     portalUrl: string;
@@ -33,8 +40,12 @@ interface SettingsPayload {
     webPushEnabled: boolean;
     webhookEnabled: boolean;
     trackingMode: "manual" | "sync_mock" | "sync_api";
+    wfhDays: number[];
+    skipHolidays: boolean;
+    periodStartDate: string;
     lastSyncAt: string | null;
   };
+  holidaysList: HolidayEntry[];
   pushSubscriptionCount: number;
   webhookStatus: {
     telegramConfigured: boolean;
@@ -58,6 +69,16 @@ interface TestResult {
   status: "sent" | "skipped" | "failed";
   detail: string;
 }
+
+const WEEKDAY_OPTIONS = [
+  { day: 1, short: "Sen", label: "Senin" },
+  { day: 2, short: "Sel", label: "Selasa" },
+  { day: 3, short: "Rab", label: "Rabu" },
+  { day: 4, short: "Kam", label: "Kamis" },
+  { day: 5, short: "Jum", label: "Jumat" },
+  { day: 6, short: "Sab", label: "Sabtu" },
+  { day: 0, short: "Min", label: "Minggu" },
+];
 
 function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -94,6 +115,10 @@ export function SettingsClient() {
   const [webPushEnabled, setWebPushEnabled] = useState(true);
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [trackingMode, setTrackingMode] = useState<"manual" | "sync_mock" | "sync_api">("manual");
+  const [wfhDays, setWfhDays] = useState<number[]>([5]);
+  const [skipHolidays, setSkipHolidays] = useState(true);
+  const [periodStartDate, setPeriodStartDate] = useState("2026-12-14");
+  const [holidaysList, setHolidaysList] = useState<HolidayEntry[]>([]);
   const [pushCount, setPushCount] = useState(0);
   const [webhookStatus, setWebhookStatus] = useState<SettingsPayload["webhookStatus"]>({
     telegramConfigured: false,
@@ -141,6 +166,10 @@ export function SettingsClient() {
       setWebPushEnabled(settingsData.settings.webPushEnabled);
       setWebhookEnabled(settingsData.settings.webhookEnabled);
       setTrackingMode(settingsData.settings.trackingMode);
+      setWfhDays(settingsData.settings.wfhDays ?? [5]);
+      setSkipHolidays(settingsData.settings.skipHolidays ?? true);
+      setPeriodStartDate(settingsData.settings.periodStartDate ?? "2026-12-14");
+      setHolidaysList(settingsData.holidaysList ?? []);
       setPushCount(settingsData.pushSubscriptionCount);
       setWebhookStatus(settingsData.webhookStatus);
       setSchedules(schedulesData.schedules);
@@ -174,6 +203,14 @@ export function SettingsClient() {
       .catch(() => {});
   }, []);
 
+  function toggleWfhDay(day: number) {
+    setWfhDays((prev) =>
+      prev.includes(day)
+        ? prev.filter((item) => item !== day)
+        : [...prev, day].sort((a, b) => a - b)
+    );
+  }
+
   async function handleSaveSettings(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -190,6 +227,9 @@ export function SettingsClient() {
           webPushEnabled,
           webhookEnabled,
           trackingMode,
+          wfhDays,
+          skipHolidays,
+          periodStartDate,
         }),
       });
       const json = (await response.json()) as { error?: string };
@@ -429,7 +469,7 @@ export function SettingsClient() {
           Pengaturan Tracker &amp; Notifikasi
         </h1>
         <p className="text-sm text-[var(--muted)]">
-          Atur tautan portal resmi, jam pengingat ({timezone}), jadwal Monev, dan kanal notifikasi.
+          Atur tautan portal resmi, jadwal WFH, libur nasional, jam pengingat ({timezone}), dan kanal notifikasi.
         </p>
       </div>
 
@@ -515,6 +555,112 @@ export function SettingsClient() {
           </CardContent>
         </Card>
 
+        <Card id="jadwal-kerja">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarIcon width={18} height={18} />
+              Jadwal Kerja, WFH &amp; Hari Libur
+            </CardTitle>
+            <CardDescription>
+              Sesuaikan hari WFH rutin, tanggal mulai periode aktif, dan jeda pengingat pada tanggal merah (SKB 3 Menteri Des 2026 &amp; 2027).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="space-y-2">
+              <Label>Hari WFH Rutin (tetap wajib isi logbook pada hari kerja)</Label>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih hari WFH">
+                {WEEKDAY_OPTIONS.map((opt) => {
+                  const active = wfhDays.includes(opt.day);
+                  return (
+                    <button
+                      key={opt.day}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={`${opt.label} ${active ? "WFH aktif" : "WFH nonaktif"}`}
+                      onClick={() => toggleWfhDay(opt.day)}
+                      className={cn(
+                        "min-h-[44px] min-w-[56px] rounded-md border px-3 text-sm font-semibold transition-colors cursor-pointer",
+                        active
+                          ? "border-[var(--wfh-border)] bg-[var(--wfh-bg)] text-[var(--wfh-text)]"
+                          : "border-[var(--border-control)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--inset)]"
+                      )}
+                    >
+                      {opt.short}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-[var(--muted)]">
+                Saat hari WFH bertepatan dengan tanggal merah, status otomatis berubah menjadi Libur.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 border-t border-[var(--border)] pt-4">
+              <div>
+                <Label htmlFor="skip-holidays" className="text-sm font-semibold">
+                  Lewati Akhir Pekan &amp; Tanggal Merah (Des 2026 &amp; 2027)
+                </Label>
+                <p className="text-xs text-[var(--muted)]">
+                  Pengingat harian dijeda otomatis dan tanggal merah tidak dihitung sebagai terlewat.
+                </p>
+              </div>
+              <Switch
+                id="skip-holidays"
+                checked={skipHolidays}
+                onCheckedChange={setSkipHolidays}
+                aria-label="Lewati akhir pekan dan tanggal merah"
+              />
+            </div>
+
+            <div className="grid gap-4 border-t border-[var(--border)] pt-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="period-start">Tanggal Mulai Periode Aktif</Label>
+                <Input
+                  id="period-start"
+                  type="date"
+                  required
+                  value={periodStartDate}
+                  onChange={(e) => setPeriodStartDate(e.target.value)}
+                  className="font-mono-num"
+                />
+                <p className="text-xs text-[var(--muted)]">
+                  Contoh: 2026-12-14 menghasilkan tampilan Periode 1 (14 Des 2026 - 13 Jan 2027).
+                </p>
+              </div>
+            </div>
+
+            <details
+              id="daftar-libur"
+              className="rounded-md border border-[var(--border)] bg-[var(--inset)] p-4"
+            >
+              <summary className="cursor-pointer text-sm font-semibold text-[var(--ink)]">
+                Lihat Daftar Tanggal Merah Des 2026 &amp; 2027 ({holidaysList.length} hari)
+              </summary>
+              <ul className="mt-3 divide-y divide-[var(--border)]">
+                {holidaysList.map((h) => (
+                  <li
+                    key={h.dateKey}
+                    className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div>
+                      <span className="text-sm font-medium text-[var(--ink)]">{h.name}</span>
+                      <div className="font-mono-num text-xs text-[var(--muted)]">
+                        {h.formattedDate} ({h.dateKey})
+                      </div>
+                    </div>
+                    <Badge
+                      variant={h.kind === "cuti_bersama" ? "amber" : "neutral"}
+                      className="self-start sm:self-center shrink-0"
+                    >
+                      {h.kind === "cuti_bersama" ? "Cuti Bersama" : "Libur Nasional"}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </CardContent>
+        </Card>
+
         <Card id="notifikasi">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -522,7 +668,7 @@ export function SettingsClient() {
               Jadwal Pengingat &amp; Kanal Notifikasi
             </CardTitle>
             <CardDescription>
-              Pengingat harian hanya terkirim jika status hari ini masih Belum Diisi.
+              Pengingat harian hanya terkirim pada hari kerja jika status hari ini masih Belum Diisi.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
