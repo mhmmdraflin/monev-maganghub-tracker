@@ -21,7 +21,7 @@ Aplikasi ini bersifat **read-only tracking dan pengingat**. Di dalamnya tidak ad
 
 ```text
 prisma/
-  schema.prisma         # Skema SQLite (AppSettings, DailyLogStatus, MonevSchedule, PushSubscription, NotificationLog)
+  schema.prisma         # Skema PostgreSQL Supabase (AppSettings, DailyLogStatus, MonevSchedule, PushSubscription, NotificationLog)
   seed.ts               # Seed awal AppSettings (tanpa data logbook palsu)
 public/
   sw.js                 # Service worker Web Push dengan tombol buka portal
@@ -68,7 +68,8 @@ src/
    ```
    Salin nilai `NEXT_PUBLIC_VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY` ke dalam file `.env`.
 
-4. **Siapkan database SQLite:**
+4. **Siapkan database Supabase PostgreSQL:**
+   Isi `DATABASE_URL` (port `6543`, `?pgbouncer=true`) dan `DIRECT_URL` (port `5432`) di `.env` dari Supabase Dashboard (`Connect` -> `ORMs` -> `Prisma`), lalu jalankan:
    ```bash
    npx prisma db push
    npx prisma generate
@@ -92,10 +93,22 @@ Atur `ENABLE_LOCAL_CRON="false"` di `.env`, lalu jalankan:
 npm run scheduler
 ```
 
-### 3. Deploy di Vercel (Vercel Cron)
-File `vercel.json` sudah mengarah ke `/api/cron/reminders`. Isi variabel `CRON_SECRET` di Vercel agar endpoint hanya menerima panggilan berotorisasi (`Authorization: Bearer <CRON_SECRET>`).
-
-> Catatan: Untuk deployment serverless seperti Vercel, SQLite lokal (`file:./dev.db`) tidak persisten antar instance. Ganti datasource ke PostgreSQL/Turso jika menjalankan aplikasi di lingkungan serverless.
+### 3. Deploy di Vercel + Supabase (Gratis / Hobby)
+1. Buat project baru di **Supabase**, lalu salin `DATABASE_URL` (Transaction pooler, port `6543`, `?pgbouncer=true`) dan `DIRECT_URL` (Session/Direct, port `5432`).
+2. Jalankan migrasi tabel & seed sekali dari komputer lokal (dengan `DATABASE_URL` & `DIRECT_URL` Supabase di `.env`):
+   ```bash
+   npx prisma db push
+   npm run db:seed
+   ```
+3. Import repository GitHub ini di **Vercel**, lalu isi Environment Variables:
+   - `DATABASE_URL`
+   - `DIRECT_URL`
+   - `TIMEZONE="Asia/Makassar"`
+   - `ENABLE_LOCAL_CRON="false"`
+   - `CRON_SECRET` (string acak rahasia untuk mengamankan endpoint cron)
+   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (opsional, untuk Web Push)
+4. File `vercel.json` sudah dijadwalkan `"0 8 * * *"` (`08:00 UTC` = **`16:00 WITA`**, kompatibel dengan Vercel Hobby gratis) untuk memanggil `/api/cron/reminders`.
+5. Setelah deploy selesai, buka `/settings#whatsapp` untuk menyambungkan WhatsApp (OpenWA publik `https://...`, Fonnte, CallMeBot, atau Wablas) dan klik **Test Kirim Pesan WA**.
 
 ## Mengaktifkan WhatsApp & Webhook Eksternal (Opsional)
 
