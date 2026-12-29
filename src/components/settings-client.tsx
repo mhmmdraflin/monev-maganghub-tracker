@@ -86,7 +86,7 @@ export function SettingsClient() {
   } | null>(null);
 
   // Settings fields
-  const [portalUrl, setPortalUrl] = useState("https://maganghub.kemnaker.go.id");
+  const [portalUrl, setPortalUrl] = useState("https://monev.maganghub.kemnaker.go.id/dashboard");
   const [timezone, setTimezone] = useState("Asia/Makassar");
   const [dailyReminderTime, setDailyReminderTime] = useState("16:00");
   const [dailyReminderEnabled, setDailyReminderEnabled] = useState(true);
@@ -476,10 +476,10 @@ export function SettingsClient() {
                   required
                   value={portalUrl}
                   onChange={(e) => setPortalUrl(e.target.value)}
-                  placeholder="https://maganghub.kemnaker.go.id"
+                  placeholder="https://monev.maganghub.kemnaker.go.id/dashboard"
                 />
                 <a
-                  href={portalUrl || "https://maganghub.kemnaker.go.id"}
+                  href={portalUrl || "https://monev.maganghub.kemnaker.go.id/dashboard"}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(

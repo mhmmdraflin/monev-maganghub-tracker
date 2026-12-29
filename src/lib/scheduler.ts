@@ -16,7 +16,7 @@ export async function ensureAppSettings(): Promise<AppSettings> {
     update: {},
     create: {
       id: 1,
-      portalUrl: process.env.MONEV_PORTAL_URL || "https://maganghub.kemnaker.go.id",
+      portalUrl: process.env.MONEV_PORTAL_URL || "https://monev.maganghub.kemnaker.go.id/dashboard",
       timezone: DEFAULT_TIMEZONE,
       dailyReminderTime: "16:00",
       dailyReminderEnabled: true,

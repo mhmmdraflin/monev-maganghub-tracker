@@ -9,7 +9,7 @@ datasource db {
 
 model AppSettings {
   id                   Int       @id @default(1)
-  portalUrl            String    @default("https://maganghub.kemnaker.go.id")
+  portalUrl            String    @default("https://monev.maganghub.kemnaker.go.id/dashboard")
   timezone             String    @default("Asia/Makassar")
   dailyReminderTime    String    @default("16:00")
   dailyReminderEnabled Boolean   @default(true)

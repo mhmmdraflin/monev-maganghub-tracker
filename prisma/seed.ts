@@ -9,7 +9,7 @@ async function main() {
     update: {},
     create: {
       id: 1,
-      portalUrl: process.env.MONEV_PORTAL_URL || "https://maganghub.kemnaker.go.id",
+      portalUrl: process.env.MONEV_PORTAL_URL || "https://monev.maganghub.kemnaker.go.id/dashboard",
       timezone: process.env.TIMEZONE || "Asia/Makassar",
       dailyReminderTime: "16:00",
       dailyReminderEnabled: true,
